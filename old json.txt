@@ -1,0 +1,57 @@
+{
+    "remote.SSH.remotePlatform": {
+        "10.23.55.107": "linux",
+        "10.240.147.82": "linux",
+        "direct.virtaicloud.com": "linux",
+        "ly": "linux",
+        "ydq": "linux",
+        "172.16.197.57": "linux"
+    },
+    "trae.chatLanguage": "cn",
+    "github.copilot.nextEditSuggestions.enabled": false,
+    "github.copilot.enable": {
+        "*": false,
+        "plaintext": false,
+        "markdown": false,
+        "scminput": false
+    },
+    "chat.disableAIFeatures": false,
+
+    "git.enableSmartCommit": true,
+    "diffEditor.hideUnchangedRegions.enabled": true,
+    "python.analysis.autoImportCompletions": true,
+    "python.analysis.fixAll": [],
+    "python.analysis.aiCodeActions": {
+
+
+
+
+        "implementAbstractClasses": true,
+        "generateSymbol": true,
+        "convertFormatString": true
+    },
+    "python.analysis.typeCheckingMode": "basic",
+    "terminal.integrated.profiles.windows": {
+        "PowerShell": {
+            "source": "PowerShell",
+            "icon": "terminal-powershell"
+        },
+        "Command Prompt": {
+            "path": "C:\\WINDOWS\\System32\\cmd.exe",
+            "args": []
+        },
+        "Git Bash": {
+            "source": "Git Bash",
+            "icon": "terminal-git-bash"
+        }
+    },
+    "terminal.integrated.defaultProfile.windows": "Command Prompt",
+    "editor.quickSuggestions": {
+        "other": true,
+        "comments": "off",
+        "strings": "off"
+    },
+    "editor.unicodeHighlight.allowedLocales": {
+        "zh-hans": true
+    }
+}

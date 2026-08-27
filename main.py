@@ -1,0 +1,127 @@
+import sys
+import signal
+import random
+import argparse
+from agent import Agent
+from session import save_session, load_session
+from printer import Printer
+from config import LLM_MODEL_NAME, API_KEY, BASE_URL
+
+
+def parse_args(argv):
+    """解析命令行参数"""
+    parser = argparse.ArgumentParser(prog="mini-claude", add_help=False)
+    parser.add_argument("prompt", nargs="*")
+    parser.add_argument("--resume", action="store_true", help="恢复上次会话")
+    parser.add_argument("--model", "-m", default=None, help="指定模型名称")
+    parser.add_argument("--thinking", action="store_true", help="显示AI思考过程")
+    return parser.parse_args(argv)
+
+
+def _is_retryable(error):
+    status = getattr(error, 'status_code', None) or getattr(error, 'status', None)
+    if status in (429, 503, 529):
+        return True
+    msg = str(error).lower()
+    if any(kw in msg for kw in ['overloaded', 'econnreset', 'etimedout', 'connection']):
+        return True
+    return False
+
+
+def _with_retry(fn, max_retries=3):
+    for attempt in range(max_retries + 1):
+        try:
+            return fn()
+        except Exception as error:
+            if attempt >= max_retries or not _is_retryable(error):
+                raise
+            delay = min(1000 * (2 ** attempt), 30000) / 1000 + random.random()
+            reason = str(getattr(error, 'status_code', '')) or str(error)[:60]
+            Printer().print_retry(attempt + 1, max_retries, reason)
+            import time as _time
+            _time.sleep(delay)
+
+
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv[1:]
+
+    args = parse_args(argv)
+    
+    model_name = args.model or LLM_MODEL_NAME
+    show_thinking = args.thinking
+    
+    agent = Agent(model_name, API_KEY, BASE_URL, show_thinking)
+
+    if args.resume:
+        saved = load_session()
+        if saved:
+            agent.load_history(saved)
+            print(f"(resumed {len(saved)} messages)")
+
+    one_shot = " ".join(args.prompt).strip()
+    if one_shot:
+        agent.chat(one_shot)
+        save_session(agent.history())
+        return
+
+    Printer().print_welcome()
+
+    sigint_count = 0
+
+    def handle_sigint(sig, frame):
+        nonlocal sigint_count
+        if agent.is_processing:
+            agent.is_processing = False
+            print("\n  (interrupted)")
+            sigint_count = 0
+        else:
+            sigint_count += 1
+            if sigint_count >= 2:
+                print("\nBye!\n")
+                sys.exit(0)
+            print("\n  Press Ctrl+C again to exit.")
+        Printer().print_user_prompt()
+
+    signal.signal(signal.SIGINT, handle_sigint)
+
+    while True:
+        Printer().print_user_prompt()
+        try:
+            # 获取当前时间，然后修改“测试文件.txt”的内容，将内容修改为“{当前时间}，又一次修改完成！”
+            line = input()
+        except (EOFError, KeyboardInterrupt):
+            print("\nBye!\n")
+            break
+        
+        inp = line.strip()
+        sigint_count = 0
+        
+        if not inp:
+            continue
+        if inp in ("exit", "quit"):
+            print("\nBye!\n")
+            break
+        
+        if inp == "/clear":
+            agent.clear_history()
+            save_session(agent.history())
+            print("  (history cleared)")
+            continue
+        
+        if inp == "/compact":
+            result = agent.compact()
+            if result:
+                print(f"  {result}")
+                save_session(agent.history())
+            else:
+                print("  (no need to compact)")
+            continue
+        
+        if inp:
+            agent.chat(inp)
+            save_session(agent.history())
+
+
+if __name__ == "__main__":
+    main()

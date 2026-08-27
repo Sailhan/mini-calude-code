@@ -1,0 +1,50 @@
+[
+  {
+    "role": "system",
+    "content": "You are Mini Claude Code, a small coding assistant that helps with software tasks. Use the tools to read and change files. Keep answers short."
+  },
+  {
+    "role": "user",
+    "content": "获取当前时间，然后修改“测试文件.txt”的内容，将内容修改为“{当前时间}，又一次修改完成！”"
+  },
+  {
+    "role": "assistant",
+    "tool_calls": [
+      {
+        "id": "call_bbb3a04e4a864a5c9e825da1",
+        "type": "function",
+        "function": {
+          "name": "get_current_time",
+          "arguments": "{}"
+        }
+      }
+    ]
+  },
+  {
+    "role": "tool",
+    "tool_call_id": "call_bbb3a04e4a864a5c9e825da1",
+    "content": "2026-08-27 14:16:00"
+  },
+  {
+    "role": "assistant",
+    "tool_calls": [
+      {
+        "id": "call_f6bb419bcea346a686bce31d",
+        "type": "function",
+        "function": {
+          "name": "write_file",
+          "arguments": "{\"file_path\": \"测试文件.txt\", \"content\": \"2026-08-27 14:16:00，又一次修改完成！\"}"
+        }
+      }
+    ]
+  },
+  {
+    "role": "tool",
+    "tool_call_id": "call_f6bb419bcea346a686bce31d",
+    "content": "Successfully wrote to 测试文件.txt (1 lines)\n\n   1 | 2026-08-27 14:16:00，又一次修改完成！"
+  },
+  {
+    "role": "assistant",
+    "content": "已完成！当前时间为 **2026-08-27 14:16:00**，\"测试文件.txt\" 的内容已修改为：\n\n> 2026-08-27 14:16:00，又一次修改完成！"
+  }
+]
