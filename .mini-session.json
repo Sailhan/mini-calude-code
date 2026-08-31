@@ -5,46 +5,152 @@
   },
   {
     "role": "user",
-    "content": "获取当前时间，然后修改“测试文件.txt”的内容，将内容修改为“{当前时间}，又一次修改完成！”"
+    "content": "告诉我当前目录是什么"
   },
   {
     "role": "assistant",
     "tool_calls": [
       {
-        "id": "call_bbb3a04e4a864a5c9e825da1",
+        "id": "call_b81f99ed0cf44c0abec068bb",
         "type": "function",
         "function": {
-          "name": "get_current_time",
-          "arguments": "{}"
+          "name": "run_shell",
+          "arguments": "{\"command\": \"Get-Location\"}"
         }
       }
     ]
   },
   {
     "role": "tool",
-    "tool_call_id": "call_bbb3a04e4a864a5c9e825da1",
-    "content": "2026-08-27 14:16:00"
+    "tool_call_id": "call_b81f99ed0cf44c0abec068bb",
+    "content": "Command failed (exit code 1)\nStderr: 'Get-Location' 不是内部或外部命令，也不是可运行的程序\n或批处理文件。\n"
   },
   {
     "role": "assistant",
     "tool_calls": [
       {
-        "id": "call_f6bb419bcea346a686bce31d",
+        "id": "call_a99d2b40d7b4481cba92ce56",
+        "type": "function",
+        "function": {
+          "name": "run_shell",
+          "arguments": "{\"command\": \"cd\"}"
+        }
+      }
+    ]
+  },
+  {
+    "role": "tool",
+    "tool_call_id": "call_a99d2b40d7b4481cba92ce56",
+    "content": "C:\\Users\\Hang\\Desktop\\Code\\calude-code-from-scratch\n"
+  },
+  {
+    "role": "assistant",
+    "content": "当前目录是：\n\n```\nC:\\Users\\Hang\\Desktop\\Code\\calude-code-from-scratch\n```"
+  },
+  {
+    "role": "user",
+    "content": "创建“测试文件夹”这个文件夹，然后在其中创建“测试文件”文件。"
+  },
+  {
+    "role": "assistant",
+    "tool_calls": [
+      {
+        "id": "call_ecf75e81ac864577b0579fe3",
+        "type": "function",
+        "function": {
+          "name": "run_shell",
+          "arguments": "{\"command\": \"mkdir \\\"C:\\\\Users\\\\Hang\\\\Desktop\\\\Code\\\\calude-code-from-scratch\\\\测试文件夹\\\"\"}"
+        }
+      }
+    ]
+  },
+  {
+    "role": "tool",
+    "tool_call_id": "call_ecf75e81ac864577b0579fe3",
+    "content": "(no output)"
+  },
+  {
+    "role": "assistant",
+    "tool_calls": [
+      {
+        "id": "call_aeeff909b2e446648160ed65",
         "type": "function",
         "function": {
           "name": "write_file",
-          "arguments": "{\"file_path\": \"测试文件.txt\", \"content\": \"2026-08-27 14:16:00，又一次修改完成！\"}"
+          "arguments": "{\"file_path\": \"C:\\\\Users\\\\Hang\\\\Desktop\\\\Code\\\\calude-code-from-scratch\\\\测试文件夹\\\\测试文件\", \"content\": \"\"}"
         }
       }
     ]
   },
   {
     "role": "tool",
-    "tool_call_id": "call_f6bb419bcea346a686bce31d",
-    "content": "Successfully wrote to 测试文件.txt (1 lines)\n\n   1 | 2026-08-27 14:16:00，又一次修改完成！"
+    "tool_call_id": "call_aeeff909b2e446648160ed65",
+    "content": "Successfully wrote to C:\\Users\\Hang\\Desktop\\Code\\calude-code-from-scratch\\测试文件夹\\测试文件 (1 lines)\n\n   1 | "
   },
   {
     "role": "assistant",
-    "content": "已完成！当前时间为 **2026-08-27 14:16:00**，\"测试文件.txt\" 的内容已修改为：\n\n> 2026-08-27 14:16:00，又一次修改完成！"
+    "content": "已完成：\n\n1. 创建了文件夹 `测试文件夹`\n2. 在其中创建了文件 `测试文件`"
+  },
+  {
+    "role": "user",
+    "content": "现在删除测试文件夹"
+  },
+  {
+    "role": "assistant",
+    "tool_calls": [
+      {
+        "id": "call_bdffafc2bea34229b6bc75ca",
+        "type": "function",
+        "function": {
+          "name": "run_shell",
+          "arguments": "{\"command\": \"Remove-Item -Recurse -Force \\\"C:\\\\Users\\\\Hang\\\\Desktop\\\\Code\\\\calude-code-from-scratch\\\\测试文件夹\\\"\"}"
+        }
+      }
+    ]
+  },
+  {
+    "role": "tool",
+    "tool_call_id": "call_bdffafc2bea34229b6bc75ca",
+    "content": "Command failed (exit code 1)\nStderr: 'Remove-Item' 不是内部或外部命令，也不是可运行的程序\n或批处理文件。\n"
+  },
+  {
+    "role": "assistant",
+    "tool_calls": [
+      {
+        "id": "call_f205b487878d4d6eb9309565",
+        "type": "function",
+        "function": {
+          "name": "run_shell",
+          "arguments": "{\"command\": \"rmdir /s /q \\\"C:\\\\Users\\\\Hang\\\\Desktop\\\\Code\\\\calude-code-from-scratch\\\\测试文件夹\\\"\"}"
+        }
+      }
+    ]
+  },
+  {
+    "role": "tool",
+    "tool_call_id": "call_f205b487878d4d6eb9309565",
+    "content": "(no output)"
+  },
+  {
+    "role": "assistant",
+    "tool_calls": [
+      {
+        "id": "call_26e3614344d14162bc58f5cc",
+        "type": "function",
+        "function": {
+          "name": "list_files",
+          "arguments": "{\"pattern\": \"测试文件夹/**\"}"
+        }
+      }
+    ]
+  },
+  {
+    "role": "tool",
+    "tool_call_id": "call_26e3614344d14162bc58f5cc",
+    "content": "No files found matching the pattern."
+  },
+  {
+    "role": "assistant",
+    "content": "已删除 `测试文件夹` 及其内部的 `测试文件`。"
   }
 ]

@@ -135,7 +135,7 @@ tool_definitions = [
         "type": "function",
         "function": {
             "name": "list_files",
-            "description": "列出匹配glob模式的文件（例如 \"**/*.py\"）。",
+            "description": "列出匹配glob模式的文件和目录（目录末尾会添加路径分隔符 \\ 或 / 来区分）。例如 \"**/*.py\" 只匹配文件，\"**/测试文件夹\" 同时匹配文件和目录。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -164,15 +164,15 @@ tool_definitions = [
     {
         "type": "function",
         "function": {
-            "name": "run_cmd",
-            "description": "执行Windows PowerShell命令并返回输出结果。用于运行测试、git操作、安装包等。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "command": {"type": "string", "description": "要执行的PowerShell命令"}
-                },
-                "required": ["command"]
-            }
+            "name": "run_shell",
+        "description": "执行Windows CMD命令并返回输出结果。用于运行测试、git操作、安装包等。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "command": {"type": "string", "description": "要执行的CMD命令"}
+            },
+            "required": ["command"]
+        }
         }
     },
     {
@@ -281,11 +281,20 @@ def list_files(pattern: str, path: str="./") -> str:
 
     try:
         base = path or "."
-        hits = [
-            f for f in globmod.glob(os.path.join(base, pattern), recursive=True)
-            if os.path.isfile(f) and "node_modules" not in f and "/.git/" not in f
-        ]
-        return "\n".join(hits[:200]) if hits else "No files found matching the pattern."
+        all_matches = globmod.glob(os.path.join(base, pattern), recursive=True)
+        hits: list[str] = []
+        for f in all_matches:
+            # 过滤掉 node_modules 和 .git 目录下的内容
+            if "node_modules" in f or ".git" in f.split(os.sep):
+                continue
+            if os.path.isdir(f):
+                # 目录在末尾加上斜杠标识
+                hits.append(f + os.sep)
+            else:
+                # 文件保持原样
+                hits.append(f)
+        hits = hits[:200]
+        return "\n".join(hits) if hits else "No files found matching the pattern."
     except Exception as e:
         return f"Error listing files: {str(e)}"
 

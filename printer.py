@@ -121,6 +121,10 @@ class Printer:
         print(f"\n  ℹ {msg}")
 
 
+    def print_confirmation(self, command):
+        print(f"\n  ⚠ Dangerous command: {command}")
+
+
     def print_retry(self, attempt, max_retries, reason):
         print(f"\n  ↻ Retry {attempt}/{max_retries}: {reason}")
 

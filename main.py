@@ -15,7 +15,24 @@ def parse_args(argv):
     parser.add_argument("--resume", action="store_true", help="恢复上次会话")
     parser.add_argument("--model", "-m", default=None, help="指定模型名称")
     parser.add_argument("--thinking", action="store_true", help="显示AI思考过程")
+    parser.add_argument("--yolo", "-y", action="store_true", help="跳过所有确认（bypassPermissions 模式）")
+    parser.add_argument("--plan", action="store_true", help="计划模式：只读，禁止编辑和 shell")
+    parser.add_argument("--accept-edits", action="store_true", help="自动放行文件编辑，危险 shell 仍需确认")
+    parser.add_argument("--dont-ask", action="store_true", help="需要确认的操作一律自动拒绝（CI 环境）")
     return parser.parse_args(argv)
+
+
+def _resolve_permission_mode(args):
+    """权限模式解析：yolo > plan > accept-edits > dont-ask > default"""
+    if args.yolo:
+        return "bypassPermissions"
+    if args.plan:
+        return "plan"
+    if args.accept_edits:
+        return "acceptEdits"
+    if args.dont_ask:
+        return "dontAsk"
+    return "default"
 
 
 def _is_retryable(error):
@@ -47,11 +64,23 @@ def main(argv=None):
         argv = sys.argv[1:]
 
     args = parse_args(argv)
-    
+
     model_name = args.model or LLM_MODEL_NAME
     show_thinking = args.thinking
-    
-    agent = Agent(model_name, API_KEY, BASE_URL, show_thinking)
+
+    mode = _resolve_permission_mode(args)
+    agent = Agent(model_name, API_KEY, BASE_URL, show_thinking, permission_mode=mode)
+    if mode != "default":
+        print(f"  Permission mode: {mode}")
+
+    def confirm_fn(message):
+        try:
+            answer = input("  Allow? (y/n): ")
+            return answer.lower().startswith("y")
+        except EOFError:
+            return False
+
+    agent.set_confirm_fn(confirm_fn)
 
     if args.resume:
         saved = load_session()

@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Any, Callable
 from config import DEST, FUNC
 from tool_definitions import execute_tool
+from permissions import check_permission
 
 SAFE_TOOLS = {"read_file", "list_files", "grep_search", "web_fetch", "get_current_time"}
 
@@ -12,6 +13,10 @@ class ToolExecutor:
     """
         执行工具，记录工具的执行结果，
     """
+    # 权限上下文：由 Agent 持有并挂载到这里（reset() 只清每轮状态，不清这个）。
+    # None 表示按 default 模式检查、需要确认的操作自动拒绝（web 等无交互环境安全）。
+    permission_ctx = None
+
     def __init__(self, router: Callable[[DEST, FUNC, Any], None], max_workers=5, time_out=30):
         self.executor = concurrent.futures.ThreadPoolExecutor(max_workers=max_workers)
         self.futures = {}  # 记录工具的线程，key是future，value是tool_call，这样是为了方便用furure查tool_call
@@ -54,6 +59,25 @@ class ToolExecutor:
         function_name = tc["function_name"]
         try:
             function_args = json.loads(tc['function_args'])
+            # ── 权限闸门：执行前检查，被拒的工具调用根本不执行，拒绝消息作为工具结果返回给模型 ──
+            ctx = self.permission_ctx
+            perm = check_permission(
+                function_name, function_args,
+                mode=ctx.mode if ctx else "default",
+                plan_file_path=ctx.plan_file_path if ctx else None,
+            )
+            if perm["action"] == "deny":
+                self.router("printer", "print_info", f"Denied: {perm.get('message', '')}")
+                return f"Action denied: {perm.get('message', '')}"
+            if perm["action"] == "confirm":
+                message = perm.get("message", "")
+                if ctx is None:
+                    return "User denied this action."  # 无交互环境：自动拒绝
+                if ctx.should_ask(message):
+                    self.router("printer", "print_confirmation", message)
+                if not ctx.confirm(message):
+                    return "User denied this action."
+            # ── 权限闸门结束 ──
             tool_res = execute_tool(function_name, function_args)
 
             return tool_res
