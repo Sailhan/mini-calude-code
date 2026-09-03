@@ -2,7 +2,6 @@ import json
 import re
 import threading
 from pathlib import Path
-from typing import Callable
 
 # A permission gate in front of every tool call: deny rules, permission modes,
 # built-in dangerous-command detection, and a session whitelist. The agent asks
@@ -129,93 +128,87 @@ def _check_permission_rules(tool_name: str, inp: dict) -> str | None:
     return None
 
 
-# ── Unified permission check ───────────────────────────────────────────────
-
-
-def check_permission(
-    tool_name: str,
-    inp: dict,
-    mode: str = "default",
-    plan_file_path: str | None = None,
-) -> dict:
-    """Returns {"action": "allow"|"deny"|"confirm", "message": ...}
-
-    Priority: deny rules (bind even under --yolo) > plan read-only contract >
-    bypassPermissions > allow rules > read tools > acceptEdits > built-in
-    dangerous detection > default allow."""
-    # Deny rules always win — even bypassPermissions is constrained by them.
-    rule_result = _check_permission_rules(tool_name, inp)
-    if rule_result == "deny":
-        return {"action": "deny", "message": f"Denied by permission rule for {tool_name}"}
-
-    # Plan mode is read-only: only the plan file itself is writable, shell blocked.
-    if mode == "plan":
-        if tool_name in EDIT_TOOLS:
-            file_path = inp.get("file_path") or inp.get("path")
-            if plan_file_path and file_path == plan_file_path:
-                return {"action": "allow"}
-            return {"action": "deny", "message": f"Blocked in plan mode: {tool_name}"}
-        if tool_name == "run_shell":
-            return {"action": "deny", "message": "Shell commands blocked in plan mode"}
-
-    if mode == "bypassPermissions":
-        return {"action": "allow"}
-
-    if rule_result == "allow":
-        return {"action": "allow"}
-
-    # Read tools are always safe.
-    if tool_name in READ_TOOLS:
-        return {"action": "allow"}
-
-    if mode == "acceptEdits" and tool_name in EDIT_TOOLS:
-        return {"action": "allow"}
-
-    # Built-in dangerous heuristics: dangerous shell, or creating/editing a
-    # file that doesn't exist yet.
-    needs_confirm = False
-    confirm_message = ""
-
-    if tool_name == "run_shell" and is_dangerous(str(inp.get("command", ""))):
-        needs_confirm = True
-        confirm_message = inp.get("command", "")
-    elif tool_name == "write_file" and not Path(inp.get("file_path", "")).exists():
-        needs_confirm = True
-        confirm_message = f"write new file: {inp.get('file_path', '')}"
-    elif tool_name == "edit_file" and not Path(inp.get("file_path", "")).exists():
-        needs_confirm = True
-        confirm_message = f"edit non-existent file: {inp.get('file_path', '')}"
-
-    if needs_confirm:
-        if mode == "dontAsk":
-            return {"action": "deny", "message": f"Auto-denied (dontAsk mode): {confirm_message}"}
-        return {"action": "confirm", "message": confirm_message}
-
-    return {"action": "allow"}
-
-
 # ── Session-scoped permission state ────────────────────────────────────────
 
 
 class PermissionContext:
-    """Permission state shared by Agent and ToolExecutor for one session.
+    """Permission state owned by AfterAgent for one session.
 
-    confirm_fn is injected by the CLI (an input()-based prompt); None means
-    auto-deny, so headless paths (web) never block on stdin. The whitelist
-    check -> prompt -> add must be atomic: tools run on pool threads, and two
+    Built-in confirm_fn uses input() for CLI interaction. The whitelist
+    check -> prompt -> add is atomic: tools run on pool threads, and two
     identical confirmations racing must prompt exactly once."""
 
-    def __init__(
-        self,
-        mode: str = "default",
-        confirm_fn: Callable[[str], bool] | None = None,
-        plan_file_path: str | None = None,
-    ):
+    def __init__(self, mode: str = "default", plan_file_path: str | None = None):
         self.mode = mode
-        self.confirm_fn = confirm_fn
         self.plan_file_path = plan_file_path
         self.confirmed: set[str] = set()
         self._lock = threading.Lock()
+        self.confirm_fn = self._default_confirm
+
+    def _default_confirm(self, message: str) -> bool:
+        try:
+            answer = input(f"  Allow? ({message}) (y/n): ")
+            return answer.lower().startswith("y")
+        except EOFError:
+            return False
+
+    def check_permission(self, tool_name: str, inp: dict) -> dict:
+        """Returns {"action": "allow"|"deny"|"confirm", "message": ...}
+
+        Priority: deny rules (bind even under --yolo) > plan read-only contract >
+        bypassPermissions > allow rules > read tools > acceptEdits > built-in
+        dangerous detection > default allow."""
+        # Deny rules always win — even bypassPermissions is constrained by them.
+        # 加载本地的规则
+        rule_result = _check_permission_rules(tool_name, inp)
+        if rule_result == "deny":
+            return {"action": "deny", "message": f"Denied by permission rule for {tool_name}"}
+
+        # Plan mode is read-only: only the plan file itself is writable, shell blocked.
+        # 如果是计划模式，禁止修改文件，即EDIT_TOOLS里记录的操作
+        if self.mode == "plan":
+            if tool_name in EDIT_TOOLS:
+                file_path = inp.get("file_path") or inp.get("path")
+                if self.plan_file_path and file_path == self.plan_file_path:
+                    return {"action": "allow"}
+                return {"action": "deny", "message": f"Blocked in plan mode: {tool_name}"}
+            if tool_name == "run_shell":
+                return {"action": "deny", "message": "Shell commands blocked in plan mode"}
+
+        if self.mode == "bypassPermissions":
+            return {"action": "allow"}
+
+        if rule_result == "allow":
+            return {"action": "allow"}
+
+        # Read tools are always safe.
+        if tool_name in READ_TOOLS:
+            return {"action": "allow"}
+
+        if self.mode == "acceptEdits" and tool_name in EDIT_TOOLS:
+            return {"action": "allow"}
+
+        # Built-in dangerous heuristics: dangerous shell, or creating/editing a
+        # file that doesn't exist yet.
+        needs_confirm = False
+        confirm_message = ""
+
+        if tool_name == "run_shell" and is_dangerous(str(inp.get("command", ""))):
+            needs_confirm = True
+            confirm_message = inp.get("command", "")
+        elif tool_name == "write_file" and not Path(inp.get("file_path", "")).exists():
+            needs_confirm = True
+            confirm_message = f"write new file: {inp.get('file_path', '')}"
+        elif tool_name == "edit_file" and not Path(inp.get("file_path", "")).exists():
+            needs_confirm = True
+            confirm_message = f"edit non-existent file: {inp.get('file_path', '')}"
+
+        if needs_confirm:
+            if self.mode == "dontAsk":
+                return {"action": "deny", "message": f"Auto-denied (dontAsk mode): {confirm_message}"}
+            return {"action": "confirm", "message": confirm_message}
+
+        return {"action": "allow"}
 
     def should_ask(self, message: str) -> bool:
         """Whitelist probe for deciding whether to print the warning. Advisory
@@ -230,7 +223,7 @@ class PermissionContext:
             if message in self.confirmed:
                 return True
             if self.confirm_fn is None:
-                return False  # no callback => auto-deny (web-safe)
+                return False
             ok = bool(self.confirm_fn(message))
             if ok:
                 self.confirmed.add(message)

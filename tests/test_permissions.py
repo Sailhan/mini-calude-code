@@ -21,7 +21,7 @@ from permissions import (
     reset_permission_cache,
     PermissionContext,
 )
-from tool_executor import ToolExecutor
+from _01_AfterAgent.tool_executor import ToolExecutor
 
 # ── 规则缓存控制 ─────────────────────────────────────────────────────────────
 # check_permission 依赖模块级规则缓存，测试之间必须显式控制，避免串味。

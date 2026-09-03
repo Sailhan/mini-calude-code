@@ -1,10 +1,9 @@
 import json
 from typing import Callable, Any
-from printer import Printer
 from config import DEST, FUNC
 
 
-class StreamResponse:
+class StreamingParser:
     def __init__(self, router: Callable[[DEST, FUNC, Any], None]):
         self.content = ""
         self.reasoning_content = ""

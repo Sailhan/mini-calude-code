@@ -1,14 +1,17 @@
-from stream_response import StreamResponse
-from tool_executor import ToolExecutor
+from _01_AfterAgent.streaming_parser import StreamingParser
+from _01_AfterAgent.tool_executor import ToolExecutor
 from config import DEST, FUNC
-from printer import Printer
+from _01_AfterAgent.printer import Printer
+from permissions import PermissionContext
+import os
         
 
 class AfterAgent:
-    def __init__(self):
-        self.parser = StreamResponse(self.router)
+    def __init__(self, permission_mode="default"):
+        self.parser = StreamingParser(self.router)
         self.executor = ToolExecutor(self.router)
         self.printer = Printer()
+        self.permission_ctx = PermissionContext(mode=permission_mode)
 
     def process_stream(self, stream, is_processing=True):
         self.printer.reset()
@@ -18,6 +21,8 @@ class AfterAgent:
         for chunk in stream:
             if not is_processing:
                 break
+            if os.getenv("VSCODE_DEBUG")=="1":
+                import json
             self.parser.receive(chunk)
 
         message = [self.build_message()]  # 整理LLM回复到message
@@ -25,16 +30,13 @@ class AfterAgent:
         if tool_results:
             message.extend(tool_results)  # 加上工具结果
 
-        # tool_results = self.executor.tool_results  # 获取工具执行结果
-        # early_results = self.executor.get_early_results()
-        # self.parser.finish(early_results)
         return message
 
     def router(self, dest: DEST, func: FUNC, *args, **kwargs):
         if hasattr(self, dest):
             dst = getattr(self, dest)
             if hasattr(dst, func):
-                getattr(dst, func)(*args, **kwargs)
+                return getattr(dst, func)(*args, **kwargs)
         else:
             raise ValueError(f"Unknown destination: {dest} or wrong function: {func}")
 
@@ -55,8 +57,3 @@ class AfterAgent:
                 for tc in self.parser.tool_calls.values()
             ]
         return msg
-
-    def execute_tools(self, parsed):
-        if not parsed.tool_calls:
-            return []
-        return self.executor.run_all(parsed.tool_calls)

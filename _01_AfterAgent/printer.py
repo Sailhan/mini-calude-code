@@ -1,4 +1,8 @@
 import sys
+"""
+    是不是应该把 状态无关的函数从 Printer类里抽离出来？
+    这样做有什么好处？
+"""
 
 
 TOOL_ICONS = {
@@ -28,7 +32,7 @@ class Printer:
     def print_tool_result(self, tc_name, tc_args, result):
         # 打印函数信息，图标 函数名 参数
         icon = TOOL_ICONS.get(tc_name, "\U0001f527")
-        print(f"\n  {icon}  {tc_name} {tc_args}")
+        print(f"\n  {icon}  {tc_name}")
 
         # 打印函数输出信息
         if tc_name in ("edit_file", "write_file") and not result.startswith("Error"):

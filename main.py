@@ -4,7 +4,7 @@ import random
 import argparse
 from agent import Agent
 from session import save_session, load_session
-from printer import Printer
+from _01_AfterAgent.printer import Printer
 from config import LLM_MODEL_NAME, API_KEY, BASE_URL
 
 
@@ -72,15 +72,6 @@ def main(argv=None):
     agent = Agent(model_name, API_KEY, BASE_URL, show_thinking, permission_mode=mode)
     if mode != "default":
         print(f"  Permission mode: {mode}")
-
-    def confirm_fn(message):
-        try:
-            answer = input("  Allow? (y/n): ")
-            return answer.lower().startswith("y")
-        except EOFError:
-            return False
-
-    agent.set_confirm_fn(confirm_fn)
 
     if args.resume:
         saved = load_session()
@@ -154,3 +145,4 @@ def main(argv=None):
 
 if __name__ == "__main__":
     main()
+    # 在名为“测试文件夹”的文件夹下创建名为“测试文件”的文件

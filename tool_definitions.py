@@ -45,6 +45,8 @@ def detect_file_encoding(file_path: str) -> str:
 
 
 def execute_tool(name: str, inp: dict) -> str:
+    from context_manager import ContextManager
+
     handlers = {
         "read_file": read_file,
         "write_file": write_file,
@@ -58,8 +60,9 @@ def execute_tool(name: str, inp: dict) -> str:
     handler = handlers.get(name)
     if not handler:
         return f"Unknown tool: {name}"
-    # print(f"Executing tool: {name} with input: {inp}")
-    return truncate_result(handler(**inp))
+    result = handler(**inp)
+    result = ContextManager.persist_large_result(name, result)
+    return truncate_result(result)
     
 
 MAX_RESULT_CHARS = 50000
@@ -169,7 +172,7 @@ tool_definitions = [
         "parameters": {
             "type": "object",
             "properties": {
-                "command": {"type": "string", "description": "要执行的CMD命令"}
+                "command": {"type": "string", "description": "要执行的~命令"}
             },
             "required": ["command"]
         }
