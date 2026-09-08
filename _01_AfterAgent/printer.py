@@ -35,7 +35,7 @@ class Printer:
         print(f"\n  {icon}  {tc_name}")
 
         # 打印函数输出信息
-        if tc_name in ("edit_file", "write_file") and not result.startswith("Error"):
+        if tc_name in ("edit_file", "write_file") and not result.startswith("错误"):
            self._print_file_change_result(result)
            return
         max_len = 500
@@ -46,9 +46,9 @@ class Printer:
         print(lines)
 
     def print_welcome(self):
-        print("\n  Mini Claude Code - A minimal coding agent")
-        print("  Type your request, or 'exit' to quit.")
-        print("  Commands: /clear\n")
+        print("\n  Mini Claude Code - 轻量编程助手")
+        print("  输入你的需求，或输入 'exit' 退出。")
+        print("  命令: /clear /memory /compact\n")
 
     def print_user_prompt(self):
         sys.stdout.write("\n> ")
@@ -60,7 +60,7 @@ class Printer:
 
     def print_think_text(self, text):
         if not self.printed_thinking_header:
-            print("\n  Thinking...")
+            print("\n  思考中...")
         self.printed_thinking_header = True
         print(text, end="", flush=True)
 
@@ -110,11 +110,11 @@ class Printer:
             else:
                 print(f"  {line}")
         if len(content_lines) > max_display:
-            print(f"  ... ({len(content_lines) - max_display} more lines)")
+            print(f"  ... ({len(content_lines) - max_display} 更多行)")
 
 
     def print_error(self, msg):
-        print(f"\n  Error: {msg}")
+        print(f"\n  错误: {msg}")
 
 
     def print_divider(self):
@@ -126,11 +126,11 @@ class Printer:
 
 
     def print_confirmation(self, command):
-        print(f"\n  ⚠ Dangerous command: {command}")
+        print(f"\n  ⚠ 危险命令: {command}")
 
 
     def print_retry(self, attempt, max_retries, reason):
-        print(f"\n  ↻ Retry {attempt}/{max_retries}: {reason}")
+        print(f"\n  ↻ 重试 {attempt}/{max_retries}: {reason}")
 
 
     def _get_tool_summary(self, name, args_str):

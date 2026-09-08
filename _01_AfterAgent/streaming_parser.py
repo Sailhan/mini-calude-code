@@ -36,10 +36,16 @@ class StreamingParser:
         if not delta:
             # 处理usage
             if hasattr(chunk, 'usage') and chunk.usage and not self.usage:
+                usage_obj = chunk.usage
+                prompt_details = getattr(usage_obj, 'prompt_tokens_details', None)
+                cached_tokens = getattr(prompt_details, 'cached_tokens', 0) if prompt_details else 0
                 self.usage = {
-                    "prompt_tokens": chunk.usage.prompt_tokens,
-                    'completion_tokens': getattr(chunk.usage, 'completion_tokens', None),
-                    'total_tokens': getattr(chunk.usage, 'total_tokens', None)
+                    "prompt_tokens": usage_obj.prompt_tokens,
+                    "completion_tokens": getattr(usage_obj, 'completion_tokens', None),
+                    "total_tokens": getattr(usage_obj, 'total_tokens', None),
+                    "prompt_tokens_details": {
+                        "cached_tokens": cached_tokens,
+                    },
                 }
                 if hasattr(chunk, 'finish_reason') and chunk.finish_reason:
                     self.finish_reason = chunk.finish_reason

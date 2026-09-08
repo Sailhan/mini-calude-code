@@ -30,7 +30,7 @@ class AfterAgent:
         if tool_results:
             message.extend(tool_results)  # 加上工具结果
 
-        return message
+        return message, self.parser.usage
 
     def router(self, dest: DEST, func: FUNC, *args, **kwargs):
         if hasattr(self, dest):

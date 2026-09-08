@@ -147,7 +147,7 @@ class PermissionContext:
 
     def _default_confirm(self, message: str) -> bool:
         try:
-            answer = input(f"  Allow? ({message}) (y/n): ")
+            answer = input(f"  允许? ({message}) (y/n): ")
             return answer.lower().startswith("y")
         except EOFError:
             return False
@@ -162,7 +162,7 @@ class PermissionContext:
         # 加载本地的规则
         rule_result = _check_permission_rules(tool_name, inp)
         if rule_result == "deny":
-            return {"action": "deny", "message": f"Denied by permission rule for {tool_name}"}
+            return {"action": "deny", "message": f"权限规则拒绝: {tool_name}"}
 
         # Plan mode is read-only: only the plan file itself is writable, shell blocked.
         # 如果是计划模式，禁止修改文件，即EDIT_TOOLS里记录的操作
@@ -171,9 +171,9 @@ class PermissionContext:
                 file_path = inp.get("file_path") or inp.get("path")
                 if self.plan_file_path and file_path == self.plan_file_path:
                     return {"action": "allow"}
-                return {"action": "deny", "message": f"Blocked in plan mode: {tool_name}"}
+                return {"action": "deny", "message": f"计划模式禁止: {tool_name}"}
             if tool_name == "run_shell":
-                return {"action": "deny", "message": "Shell commands blocked in plan mode"}
+                return {"action": "deny", "message": "计划模式禁止 Shell 命令"}
 
         if self.mode == "bypassPermissions":
             return {"action": "allow"}
@@ -198,14 +198,14 @@ class PermissionContext:
             confirm_message = inp.get("command", "")
         elif tool_name == "write_file" and not Path(inp.get("file_path", "")).exists():
             needs_confirm = True
-            confirm_message = f"write new file: {inp.get('file_path', '')}"
+            confirm_message = f"写入新文件: {inp.get('file_path', '')}"
         elif tool_name == "edit_file" and not Path(inp.get("file_path", "")).exists():
             needs_confirm = True
-            confirm_message = f"edit non-existent file: {inp.get('file_path', '')}"
+            confirm_message = f"编辑不存在的文件: {inp.get('file_path', '')}"
 
         if needs_confirm:
             if self.mode == "dontAsk":
-                return {"action": "deny", "message": f"Auto-denied (dontAsk mode): {confirm_message}"}
+                return {"action": "deny", "message": f"自动拒绝 (dontAsk 模式): {confirm_message}"}
             return {"action": "confirm", "message": confirm_message}
 
         return {"action": "allow"}

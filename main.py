@@ -71,13 +71,13 @@ def main(argv=None):
     mode = _resolve_permission_mode(args)
     agent = Agent(model_name, API_KEY, BASE_URL, show_thinking, permission_mode=mode)
     if mode != "default":
-        print(f"  Permission mode: {mode}")
+        print(f"  权限模式: {mode}")
 
     if args.resume:
         saved = load_session()
         if saved:
             agent.load_history(saved)
-            print(f"(resumed {len(saved)} messages)")
+            print(f"(已恢复 {len(saved)} 条消息)")
 
     one_shot = " ".join(args.prompt).strip()
     if one_shot:
@@ -93,14 +93,14 @@ def main(argv=None):
         nonlocal sigint_count
         if agent.is_processing:
             agent.is_processing = False
-            print("\n  (interrupted)")
+            print("\n  (已中断)")
             sigint_count = 0
         else:
             sigint_count += 1
             if sigint_count >= 2:
                 print("\nBye!\n")
                 sys.exit(0)
-            print("\n  Press Ctrl+C again to exit.")
+            print("\n  再按一次 Ctrl+C 退出。")
         Printer().print_user_prompt()
 
     signal.signal(signal.SIGINT, handle_sigint)
@@ -126,7 +126,7 @@ def main(argv=None):
         if inp == "/clear":
             agent.clear_history()
             save_session(agent.history())
-            print("  (history cleared)")
+            print("  (历史已清除)")
             continue
         
         if inp == "/compact":
@@ -135,14 +135,36 @@ def main(argv=None):
                 print(f"  {result}")
                 save_session(agent.history())
             else:
-                print("  (no need to compact)")
+                print("  (无需压缩)")
+            continue
+        
+        if inp == "/memory":
+            from memory import list_memories
+            memories = list_memories()
+            if not memories:
+                print("  (尚未保存任何记忆)")
+            else:
+                print(f"  {len(memories)} 条记忆:")
+                for m in memories:
+                    print(f"    [{m.type}] {m.name} -- {m.description}")
             continue
         
         if inp:
             agent.chat(inp)
             save_session(agent.history())
+            # 每轮结束后自动显示用量
+            pt = agent.total_input_tokens
+            ct = agent.total_cache_read_tokens
+            ot = agent.total_output_tokens
+            total = pt + ct
+            if total > 0:
+                cost = (pt * 0.4 + ct * 0.04 + ot * 0.4) / 1_000_000
+                hit_rate = f"{ct / total * 100:.0f}%"
+                print(f"  Tokens: {pt:,} in + {ct:,} cached + {ot:,} out  |  "
+                    f"Cache hit: {hit_rate}  |  ~${cost:.4f}")
 
 
 if __name__ == "__main__":
     main()
     # 在名为“测试文件夹”的文件夹下创建名为“测试文件”的文件
+    # 当前项目后续都需要推送到main分支。你可以把这个写入memory

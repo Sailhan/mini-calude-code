@@ -43,7 +43,7 @@ class ToolExecutor:
             try:
                 res = future.result(timeout=self.timeout)
             except Exception as e:
-                res = f"Error: {str(e)}"
+                res = f"错误: {str(e)}"
             self._add_result(tc_id, res)
             self.router("printer", "print_tool_result", func_name, func_args, res)
         self.futures.clear()
@@ -52,14 +52,18 @@ class ToolExecutor:
 
     def execute_single(self, tc) -> str:
         """线程里执行的是这个函数，返回执行结果，可能是正常结果，也可能是错误信息，但都是str"""
+        #NOTE:
+        #   检查权限，首先加载用户自定义的权限，如果命中，直接返回拒绝消息
+        #   检查当前模式，判断是否允许执行
+        #   最后执行
         function_name = tc["function_name"]
         try:
             function_args = json.loads(tc['function_args'])
             # ── 权限闸门：执行前检查，被拒的工具调用根本不执行，拒绝消息作为工具结果返回给模型 ──
             perm = self.router("permission_ctx", "check_permission", function_name, function_args)
             if perm["action"] == "deny":
-                self.router("printer", "print_info", f"Denied: {perm.get('message', '')}")
-                return f"Action denied: {perm.get('message', '')}"
+                self.router("printer", "print_info", f"已拒绝: {perm.get('message', '')}")
+                return f"操作已拒绝: {perm.get('message', '')}"
             if perm["action"] == "confirm":
                 message = perm.get("message", "")
                 if self.router("permission_ctx", "should_ask", message):
@@ -76,7 +80,7 @@ class ToolExecutor:
 
             # from tool_logger import log_tool_execution
             # log_tool_execution(function_name, function_args, start_time, end_time, duration, success=False)
-            return f"Error: {str(e)}"
+            return f"错误: {str(e)}"
 
     def execute_tool(self, tc):
         """执行工具，这里相信传进来的参数是安全的"""

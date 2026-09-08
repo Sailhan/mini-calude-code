@@ -1,7 +1,7 @@
 """游戏管理类 - 管理游戏状态、渲染和主循环"""
 
 import curses
-import time
+from collections import deque
 from config import Config
 from snake import Snake
 from food import Food
@@ -19,6 +19,7 @@ class GameManager:
         self.game_over = False
         self.paused = False
         self.running = False
+        self.input_queue = deque()  # 按键缓冲队列
 
     def setup(self):
         """初始化游戏元素"""
@@ -173,26 +174,43 @@ class GameManager:
         """主游戏循环"""
         curses.curs_set(0)       # 隐藏光标
         curses.noecho()          # 不回显输入
-        stdscr.nodelay(True)     # 非阻塞输入
-        stdscr.timeout(50)       # getch超时50ms
 
         self.setup()
 
         while self.running:
+            # 根据速度设定 getch 超时时间
+            stdscr.timeout(int(self.speed * 1000))
+
             self.render(stdscr)
             self.update()
 
-            # 处理输入
-            try:
+            # 缓冲所有按键到队列（取最新有效方向）
+            self.input_queue.clear()
+            while True:
                 key = stdscr.getch()
-                if key != -1:
-                    self.handle_input(key)
-            except Exception:
-                pass
+                if key == -1:
+                    break
+                self.input_queue.append(key)
 
-            # 等待下一帧
-            time.sleep(self.speed)
+            # 从队列中反向找最新的有效的方向按键
+            for key in reversed(self.input_queue):
+                if self.paused or self.game_over:
+                    break
+                if key in (ord('w'), ord('s'), ord('a'), ord('d'),
+                           curses.KEY_UP, curses.KEY_DOWN,
+                           curses.KEY_LEFT, curses.KEY_RIGHT):
+                    self.handle_input(key)
+                    break
+                # 其他控制键（q/r/space）仍处理，但不影响方向选择
+                if key not in (ord('q'), ord('Q'), ord('r'), ord('R'),
+                               ord(' '), curses.KEY_F5):
+                    continue
+                self.handle_input(key)
+
+            # 根据速度设定 getch 超时时间
+            stdscr.timeout(int(self.speed * 1000))
 
         # 清理
         self.draw_status_message(stdscr, " Thanks for playing! ")
-        time.sleep(1)
+        stdscr.timeout(-1)  # 恢复阻塞
+        stdscr.getch()  # 等待任意键退出

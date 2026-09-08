@@ -59,7 +59,7 @@ def execute_tool(name: str, inp: dict) -> str:
     }
     handler = handlers.get(name)
     if not handler:
-        return f"Unknown tool: {name}"
+        return f"未知工具: {name}"
     result = handler(**inp)
     result = ContextManager.persist_large_result(name, result)
     return truncate_result(result)
@@ -81,7 +81,7 @@ def truncate_result(result: str) -> str:
     keep_each = (MAX_RESULT_CHARS - 60) // 2
     return (
         result[:keep_each]
-        + f"\n\n[... truncated {len(result) - keep_each * 2} chars ...]\n\n"
+        + f"\n\n[... 已截断 {len(result) - keep_each * 2} 字符 ...]\n\n"
         + result[-keep_each:]
     )
 
@@ -221,11 +221,26 @@ def read_file(file_path):
         return f"读取文件时出错: {str(e)}"
 
 
+def _auto_update_memory_index(file_path: str) -> None:
+    """当写入记忆目录下的 .md 文件时，自动重建 MEMORY.md 索引"""
+    try:
+        from memory import get_memory_dir
+        mem_dir = str(get_memory_dir())
+        if file_path.startswith(mem_dir) and file_path.endswith(".md") and not file_path.endswith("MEMORY.md"):
+            from memory import _update_memory_index
+            _update_memory_index()
+    except Exception:
+        pass
+
+
 def write_file(file_path: str, content: str):
     try:
         path = Path(file_path)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
+
+        # 写入记忆目录下的 .md 文件时自动重建索引
+        _auto_update_memory_index(str(path))
 
         lines = content.split("\n")
         line_count = len(lines)
@@ -233,9 +248,9 @@ def write_file(file_path: str, content: str):
         preview = '\n'.join(f"{i+1:4d} | {l}" for i, l in enumerate(lines[:30]))
         trunc = f"\n  ... ({line_count} lines total)" if line_count > 30 else ""
 
-        return f"Successfully wrote to {file_path} ({line_count} lines)\n\n{preview}{trunc}"
+        return f"已写入 {file_path} ({line_count} 行)\n\n{preview}{trunc}"
     except Exception as e:
-        return f"Error writing file: {e}"
+        return f"写入文件时出错: {e}"
 
 def edit_file(file_path: str, old_string: str, new_string: str) -> str:
     """修改某个文件的内容，该内容必须是唯一的"""
@@ -245,11 +260,11 @@ def edit_file(file_path: str, old_string: str, new_string: str) -> str:
             content = f.read()
 
         if old_string not in content:
-            return f"Error: old_string not found in {file_path}"
+            return f"错误: 在 {file_path} 中未找到 old_string"
             
         count = content.count(old_string)
         if count > 1:
-            return f"Error: old_string found {count} times in {file_path}. Must be unique."
+            return f"错误: old_string 在 {file_path} 中出现了 {count} 次，必须唯一。"
         
         updated = content.replace(old_string, new_string)
 
@@ -259,7 +274,7 @@ def edit_file(file_path: str, old_string: str, new_string: str) -> str:
         old_lines = old_string.split("\n")
         new_lines = new_string.split("\n")
         
-        diff_output = [f"Successfully edited {file_path}"]
+        diff_output = [f"已成功编辑 {file_path}"]
         diff_output.append("")
         
         max_old_len = len(str(len(old_lines)))
@@ -276,7 +291,7 @@ def edit_file(file_path: str, old_string: str, new_string: str) -> str:
         
         return "\n".join(diff_output)
     except Exception as e:
-        return f"Error editing file: {str(e)}"
+        return f"编辑文件时出错: {str(e)}"
 
 
 def list_files(pattern: str, path: str="./") -> str:
@@ -297,9 +312,9 @@ def list_files(pattern: str, path: str="./") -> str:
                 # 文件保持原样
                 hits.append(f)
         hits = hits[:200]
-        return "\n".join(hits) if hits else "No files found matching the pattern."
+        return "\n".join(hits) if hits else "没有找到匹配模式的文件。"
     except Exception as e:
-        return f"Error listing files: {str(e)}"
+        return f"列出文件时出错: {str(e)}"
 
 
 def grep_search(pattern: str, path: str) -> str:
@@ -310,16 +325,18 @@ def grep_search(pattern: str, path: str) -> str:
             capture_output=True, text=True, timeout=10,
         )
         if out.returncode == 1:
-            return "No matches found."
+            return "未找到匹配项。"
         if out.returncode != 0:
-            return f"Error: {out.stderr}"
+            return f"错误: {out.stderr}"
         lines = [l for l in out.stdout.split("\n") if l]
         output = "\n".join(lines[:100])
         if len(lines) > 100:
-            output += f"\n... and {len(lines) - 100} more matches"
+            output += f"\n... 还有 {len(lines) - 100} 个匹配项"
         return output
+    except FileNotFoundError:
+        return _grep_py(pattern, path or ".")
     except Exception as e:
-        return f"Error: {e}"
+        return f"错误: {e}"
 
 
 def _grep_py(pattern: str, base: str) -> str:
@@ -335,7 +352,7 @@ def _grep_py(pattern: str, base: str) -> str:
     try:
         rx = re.compile(pattern)
     except re.error as e:
-        return f"Error: invalid regex: {str(e)}"
+        return f"错误: 无效的正则表达式: {str(e)}"
     matches: list[str] = []
     for root, dirs, files in os.walk(base):
         dirs[:] = [d for d in dirs if not d.startswith(".") and d != "node_modules"]
@@ -347,7 +364,7 @@ def _grep_py(pattern: str, base: str) -> str:
                         matches.append(f"{full}:{i}:{line.rstrip()}")
             except Exception:
                 pass
-    return "\n".join(matches) if matches else "No matches found."
+    return "\n".join(matches) if matches else "未找到匹配项。"
 
 
 def run_shell(command: str) -> str:
@@ -364,12 +381,12 @@ def run_shell(command: str) -> str:
         if result.returncode != 0:
             stderr = f"\nStderr: {result.stderr}" if result.stderr else ""
             stdout = f"\nStdout: {result.stdout}" if result.stdout else ""
-            return f"Command failed (exit code {result.returncode}){stdout}{stderr}"
-        return result.stdout or "(no output)"
+            return f"命令失败 (退出码 {result.returncode}){stdout}{stderr}"
+        return result.stdout or "(无输出)"
     except subprocess.TimeoutExpired:
-        return "Command timed out after 30s"
+        return "命令 30 秒后超时"
     except Exception as e:
-        return f"Error: {str(e)}"
+        return f"错误: {str(e)}"
 
 
 def web_fetch(url: str, max_length: int = 50000) -> str:
@@ -393,7 +410,7 @@ def web_fetch(url: str, max_length: int = 50000) -> str:
         with urlopen(req, timeout=30) as response:
             # 检查HTTP状态码
             if response.status != 200:
-                return f"HTTP error: {response.status} {response.reason}"
+                return f"HTTP 错误: {response.status} {response.reason}"
             
             # 获取Content-Type
             content_type = response.headers.get('Content-Type', '')
@@ -407,18 +424,18 @@ def web_fetch(url: str, max_length: int = 50000) -> str:
             
             # 截断过长内容
             if len(text) > max_length:
-                text = text[:max_length] + f"\n\n[... truncated at {max_length} characters]"
+                text = text[:max_length] + f"\n\n[... 已在 {max_length} 字符处截断]"
             
-            return text or "(empty response)"
+            return text or "(空响应)"
             
     except socket.timeout:
-        return "Error: Request timed out (30s)"
+        return "错误: 请求超时 (30s)"
     except HTTPError as e:
-        return f"HTTP error: {e.code} {e.reason}"
+        return f"HTTP 错误: {e.code} {e.reason}"
     except URLError as e:
-        return f"Error fetching {url}: {e.reason}"
+        return f"获取 {url} 时出错: {e.reason}"
     except Exception as e:
-        return f"Error fetching {url}: {str(e)}"
+        return f"获取 {url} 时出错: {str(e)}"
 
 def _clean_html(text: str) -> str:
     """清理HTML内容：移除script/style标签，处理HTML实体"""
