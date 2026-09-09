@@ -64,7 +64,7 @@ def execute_tool(name: str, inp: dict) -> str:
         return f"未知工具: {name}"
     result = handler(**inp)
     result = ContextManager.persist_large_result(name, result)
-    return truncate_result(result)
+    return truncate_result(result)  # TODO：这里截断了，不是没办法获得完整结果？
     
 
 MAX_RESULT_CHARS = 50000
@@ -91,6 +91,21 @@ def truncate_result(result: str) -> str:
 
 
 tool_definitions = [
+    {
+        "type": "function",
+        "function": {
+            "name": "skill",
+            "description": "调用已注册的技能。可用技能列表见系统提示中的'可用技能'部分。当用户请求与某个技能匹配时，使用此工具获取该技能的详细执行指令。返回的 prompt 请在接下来的回合中执行。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "skill_name": {"type": "string", "description": "要调用的技能名称"},
+                    "args": {"type": "string", "description": "传递给技能的可选参数"},
+                },
+                "required": ["skill_name"],
+            }
+        }
+    },
     {
         "type": "function",
         "function": {
@@ -207,21 +222,6 @@ tool_definitions = [
             }
         }
     },
-    {
-        "type": "function",
-        "function": {
-            "name": "skill",
-            "description": "调用已注册的技能。技能是从 .claude/skills/ 加载的 prompt 模板。返回技能的解析后 prompt，请在接下来的回合中按照该 prompt 执行任务。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "skill_name": {"type": "string", "description": "要调用的技能名称"},
-                    "args": {"type": "string", "description": "传递给技能的可选参数"},
-                },
-                "required": ["skill_name"],
-            }
-        }
-    }
 ]
 
 def get_current_time(**kwargs) -> str:

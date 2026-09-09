@@ -130,12 +130,14 @@ def build_skill_descriptions() -> str:
     if not skills:
         return ""
 
-    lines = ["# 可用技能", ""]
+    lines = ["# 可用技能", "",
+             "在调用其他工具之前，请先检查是否有匹配的技能可用。"
+             "如果匹配，使用 `skill` 工具获取技能的执行指令。", ""]
     invocable = [s for s in skills if s.user_invocable]
     auto_only = [s for s in skills if not s.user_invocable]
 
     if invocable:
-        lines.append("用户可调用的技能（输入 /<name> 调用）：")
+        lines.append("用户可调用的技能（通过 `skill` 工具调用，传入技能名称和参数）：")
         for s in invocable:
             lines.append(f"- **/{s.name}**: {s.description}")
             if s.when_to_use:

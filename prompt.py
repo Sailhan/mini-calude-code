@@ -226,4 +226,4 @@ def build_system_prompt() -> str:
     static = build_static_system_prompt()
     static = static.replace("{{memory}}", build_memory_prompt_section())
     skills_section = build_skill_descriptions()
-    return f"{static}\n\n{build_dynamic_system_context()}{skills_section}"
+    return f"{static}\n\n{build_dynamic_system_context()}\n\n{skills_section}"
