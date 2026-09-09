@@ -6,6 +6,7 @@ from agent import Agent
 from session import save_session, load_session
 from _01_AfterAgent.printer import Printer
 from config import LLM_MODEL_NAME, API_KEY, BASE_URL
+from skills import discover_skills, resolve_skill_prompt, get_skill_by_name
 
 
 def parse_args(argv):
@@ -148,6 +149,30 @@ def main(argv=None):
                 for m in memories:
                     print(f"    [{m.type}] {m.name} -- {m.description}")
             continue
+        
+        if inp == "/skills":
+            skills = discover_skills()
+            if not skills:
+                print("  (未找到技能。请在 .claude/skills/<name>/SKILL.md 添加技能)")
+            else:
+                print(f"  {len(skills)} 个技能:")
+                for s in skills:
+                    tag = f"/{s.name}" if s.user_invocable else s.name
+                    print(f"    {tag} ({s.source}) — {s.description}")
+            continue
+        
+        # 技能调用: /<skill-name> [args]
+        if inp.startswith("/"):
+            space_idx = inp.find(" ")
+            cmd_name = inp[1:space_idx] if space_idx > 0 else inp[1:]
+            cmd_args = inp[space_idx + 1:] if space_idx > 0 else ""
+            skill = get_skill_by_name(cmd_name)
+            if skill and skill.user_invocable:
+                print(f"  调用技能: {skill.name}")
+                resolved = resolve_skill_prompt(skill, cmd_args)
+                agent.chat(resolved)
+                save_session(agent.history())
+                continue
         
         if inp:
             agent.chat(inp)

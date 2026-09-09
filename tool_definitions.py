@@ -10,6 +10,7 @@ from urllib.request import Request, urlopen
 import chardet
 
 from pydantic import FilePath
+from skills import execute_skill
 
 
 def detect_file_encoding(file_path: str) -> str:
@@ -56,6 +57,7 @@ def execute_tool(name: str, inp: dict) -> str:
         "run_shell": run_shell,
         "web_fetch": web_fetch,
         "get_current_time": get_current_time,
+        "skill": skill_handler,
     }
     handler = handlers.get(name)
     if not handler:
@@ -204,11 +206,34 @@ tool_definitions = [
                 "required": []
             }
         }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "skill",
+            "description": "调用已注册的技能。技能是从 .claude/skills/ 加载的 prompt 模板。返回技能的解析后 prompt，请在接下来的回合中按照该 prompt 执行任务。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "skill_name": {"type": "string", "description": "要调用的技能名称"},
+                    "args": {"type": "string", "description": "传递给技能的可选参数"},
+                },
+                "required": ["skill_name"],
+            }
+        }
     }
 ]
 
 def get_current_time(**kwargs) -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def skill_handler(skill_name: str, args: str = "") -> str:
+    result = execute_skill(skill_name, args)
+    if not result:
+        return f"未知技能: {skill_name}"
+    return f'[技能 "{skill_name}" 已激活]\n\n{result["prompt"]}'
+
 
 def read_file(file_path):
     try:

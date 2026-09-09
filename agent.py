@@ -93,7 +93,7 @@ class Agent():
             self.messages[-1]["content"] = reminder + "\n\n" + self.messages[-1]["content"]  # 这个信息会加到第一条用户信息的最前面  TODO：为什么？
 
         # 启动记忆预取（与第一次模型调用并行）
-        self._start_memory_prefetch_for_turn(userMessage, self.messages)  # 第八章
+        self._start_memory_prefetch_for_turn(userMessage, self.messages)  # 后台线程执行，同样是调用LLM判断哪个记忆对现在有帮助，
 
         # Tier 4: 在 turn 边界做 LLM 摘要压缩（只执行一次）
         self.messages = self.before_agent.context_manager.maybe_compact(
