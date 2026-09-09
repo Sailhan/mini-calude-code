@@ -131,13 +131,14 @@ def build_skill_descriptions() -> str:
         return ""
 
     lines = ["# 可用技能", "",
-             "在调用其他工具之前，请先检查是否有匹配的技能可用。"
-             "如果匹配，使用 `skill` 工具获取技能的执行指令。", ""]
+             "在开始任何任务之前，先检查上方的 skills 列表。如果有匹配当前任务的 skill，"
+             "必须先调用 load_skill 加载它，并严格遵循其中的指令，而不是自行发挥。"
+             "宁可多用 skill，也不要跳过。", ""]
     invocable = [s for s in skills if s.user_invocable]
     auto_only = [s for s in skills if not s.user_invocable]
 
     if invocable:
-        lines.append("用户可调用的技能（通过 `skill` 工具调用，传入技能名称和参数）：")
+        lines.append("用户可调用的技能（通过 `load_skill` 工具调用，传入技能名称和参数）：")
         for s in invocable:
             lines.append(f"- **/{s.name}**: {s.description}")
             if s.when_to_use:
@@ -145,14 +146,14 @@ def build_skill_descriptions() -> str:
         lines.append("")
 
     if auto_only:
-        lines.append("自动调用的技能（模型在适当时候使用 skill 工具）：")
+        lines.append("自动调用的技能（模型在适当时候使用 load_skill 工具）：")
         for s in auto_only:
             lines.append(f"- **{s.name}**: {s.description}")
             if s.when_to_use:
                 lines.append(f"  使用时机: {s.when_to_use}")
         lines.append("")
 
-    lines.append("要以编程方式调用技能，请使用 `skill` 工具，传入技能名称和可选参数。")
+    lines.append("要以编程方式调用技能，请使用 `load_skill` 工具，传入技能名称和可选参数。")
     return "\n".join(lines)
 
 

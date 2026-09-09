@@ -57,7 +57,7 @@ def execute_tool(name: str, inp: dict) -> str:
         "run_shell": run_shell,
         "web_fetch": web_fetch,
         "get_current_time": get_current_time,
-        "skill": skill_handler,
+        "load_skill": load_skill_handler,
     }
     handler = handlers.get(name)
     if not handler:
@@ -94,7 +94,7 @@ tool_definitions = [
     {
         "type": "function",
         "function": {
-            "name": "skill",
+            "name": "load_skill",
             "description": "调用已注册的技能。可用技能列表见系统提示中的'可用技能'部分。当用户请求与某个技能匹配时，使用此工具获取该技能的详细执行指令。返回的 prompt 请在接下来的回合中执行。",
             "parameters": {
                 "type": "object",
@@ -228,7 +228,7 @@ def get_current_time(**kwargs) -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
-def skill_handler(skill_name: str, args: str = "") -> str:
+def load_skill_handler(skill_name: str, args: str = "") -> str:
     result = execute_skill(skill_name, args)
     if not result:
         return f"未知技能: {skill_name}"
