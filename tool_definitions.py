@@ -58,11 +58,14 @@ def execute_tool(name: str, inp: dict) -> str:
         "web_fetch": web_fetch,
         "get_current_time": get_current_time,
         "load_skill": load_skill_handler,
+        "enter_plan_mode": _enter_plan_mode,
+        "exit_plan_mode": _exit_plan_mode,
     }
     handler = handlers.get(name)
     if not handler:
         return f"未知工具: {name}"
     result = handler(**inp)
+    return result
     result = ContextManager.persist_large_result(name, result)
     return truncate_result(result)  # TODO：这里截断了，不是没办法获得完整结果？
     
@@ -222,6 +225,30 @@ tool_definitions = [
             }
         }
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "enter_plan_mode",
+            "description": "进入计划模式，切换到只读规划阶段。在此模式下，只能读取文件和写入计划文件。当需要先探索代码库、设计方案再动手修改时使用此工具。",
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": []
+            }
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "exit_plan_mode",
+            "description": "退出计划模式。完成计划编写后调用此工具，用户将审查并批准计划，然后你再继续执行实现。",
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": []
+            }
+        }
+    },
 ]
 
 def get_current_time(**kwargs) -> str:
@@ -233,6 +260,14 @@ def load_skill_handler(skill_name: str, args: str = "") -> str:
     if not result:
         return f"未知技能: {skill_name}"
     return f'[技能 "{skill_name}" 已激活]\n\n{result["prompt"]}'
+
+
+def _enter_plan_mode(**kwargs) -> str:
+    return "已进入计划模式（只读）。"
+
+
+def _exit_plan_mode(**kwargs) -> str:
+    return "已退出计划模式。"
 
 
 def read_file(file_path):

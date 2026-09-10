@@ -6,7 +6,7 @@ from typing import Literal, TypeAlias
 
 
 EMBEDDING_MODEL_NAME = "qwen3.7-text-embedding"
-LLM_MODEL_NAME = "qwen3.8-max-0902"
+LLM_MODEL_NAME = "kimi-k3"
 API_KEY = "sk-7eca9c4e26d74663875b5e8657910df3"
 BASE_URL = "https://llm-1en0htcabsyntmyi.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
 

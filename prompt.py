@@ -227,3 +227,28 @@ def build_system_prompt() -> str:
     static = static.replace("{{memory}}", build_memory_prompt_section())
     skills_section = build_skill_descriptions()
     return f"{static}\n\n{build_dynamic_system_context()}\n\n{skills_section}"
+
+
+def build_plan_mode_prompt(plan_file_path: str) -> str:
+    """构建 Plan Mode 专用的系统提示词追加内容。"""
+    return f"""
+
+# 计划模式已激活
+
+计划模式已激活。你**禁止**进行任何编辑（除了下面的计划文件）、禁止运行非只读工具、禁止对系统做任何修改。
+
+## 计划文件: {plan_file_path}
+将你的计划逐步写入此文件，使用 write_file 或 edit_file 工具。
+这是你**唯一**允许编辑的文件。
+
+## 工作流程
+1. **探索**: 阅读代码以理解任务。使用 read_file、list_files、grep_search。
+2. **设计**: 设计你的实现方案。
+3. **编写计划**: 向计划文件写入结构化计划，包括：
+   - **背景**: 为什么需要此变更
+   - **步骤**: 实现步骤及关键文件路径
+   - **验证**: 如何测试变更
+4. **退出**: 计划完成后，调用 exit_plan_mode 提交给用户审查。
+
+重要: 计划完成后，你**必须**调用 exit_plan_mode。
+不要询问用户是否批准 —— exit_plan_mode 会处理审批流程。"""

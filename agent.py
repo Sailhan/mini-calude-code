@@ -1,10 +1,14 @@
+import os
+import uuid
+from pathlib import Path
+
 import openai
 import time
 from config import LLM_MODEL_NAME, API_KEY, BASE_URL, EFFECTIVE_WINDOW
 from tool_definitions import tool_definitions
 from _01_AfterAgent.after_agent import AfterAgent
 from before_agent import BeforeAgent
-from prompt import build_system_prompt, build_user_context_reminder
+from prompt import build_system_prompt, build_user_context_reminder, build_plan_mode_prompt
 from memory import start_memory_prefetch, format_memories_for_injection, MemoryPrefetch
 
 
@@ -26,6 +30,15 @@ class Agent():
         self._already_surfaced_memories: set[str] = set()
         self._session_memory_bytes = 0
         self._memory_prefetch: MemoryPrefetch | None = None
+
+        # Plan Mode 状态
+        self.mode = permission_mode  # "default" | "plan"，plan 模式下 agent 只读
+        self._pre_plan_mode: str | None = None  # 进入 plan 前的权限模式
+        self._plan_file_path: str | None = None  # plan 文件路径
+        self._base_system_prompt: str = ""  # 不含 plan 注入的基础提示词
+        self._context_cleared: bool = False  # 审批时是否清空了上下文
+        self._plan_approval_fn = None  # 外部注入的审批回调
+        self._session_id: str = uuid.uuid4().hex[:12]  # 会话 ID，用于生成 plan 文件名
 
     def call_stream(self):
         return self.client.chat.completions.create(
@@ -110,10 +123,10 @@ class Agent():
             self._consume_memory_prefetch_if_ready(self.messages)
 
             # Tier 1-3: 每次 API 调用前做轻量上下文压缩
-            self.messages = self.before_agent.prepare(
-                self.messages, self.last_api_call_time,
-                self.last_input_token_count, EFFECTIVE_WINDOW
-            )
+            # self.messages = self.before_agent.prepare(
+            #     self.messages, self.last_api_call_time,
+            #     self.last_input_token_count, EFFECTIVE_WINDOW
+            # )
 
             self.is_processing = True
             stream = _with_retry(self.call_stream)
@@ -140,6 +153,28 @@ class Agent():
 
             self.messages.extend(messages)
 
+            # 拦截 plan mode 工具调用：enter_plan_mode / exit_plan_mode
+            plan_tool_name = None
+            plan_tool_id = None
+            for msg in messages:
+                if msg.get("role") == "assistant" and msg.get("tool_calls"):
+                    for tc in msg["tool_calls"]:
+                        name = tc["function"]["name"]
+                        if name in ("enter_plan_mode", "exit_plan_mode"):
+                            plan_tool_name = name
+                            plan_tool_id = tc["id"]
+                            break
+                if plan_tool_name:
+                    break
+
+            if plan_tool_name:
+                plan_result = self._execute_plan_mode_tool(plan_tool_name)
+                # 替换 tool result 消息中的内容
+                for i, msg in enumerate(self.messages):
+                    if msg.get("role") == "tool" and msg.get("tool_call_id") == plan_tool_id:
+                        self.messages[i]["content"] = plan_result
+                        break
+
             if not self.after_agent.parser.tool_calls:
                 break
 
@@ -162,3 +197,132 @@ class Agent():
         if after < before:
             return f"Context compacted: {before} -> {after} messages"
         return "(no need to compact)"
+
+    # ── Plan Mode ──────────────────────────────────────────────────────
+
+    def set_mode(self, m: str) -> None:
+        self.mode = m
+
+    def set_plan_approval_fn(self, fn) -> None:
+        self._plan_approval_fn = fn
+
+    def clear_history_keep_system(self) -> None:
+        system_msg = self.messages[0] if self.messages and self.messages[0].get("role") == "system" else None
+        self.messages = [system_msg] if system_msg else []
+
+    def toggle_plan_mode(self) -> str:
+        if self.mode == "plan":
+            self.mode = self._pre_plan_mode or "default"
+            self._pre_plan_mode = None
+            self._plan_file_path = None
+            self.after_agent.permission_ctx.mode = self.mode
+            self.after_agent.permission_ctx.plan_file_path = None
+            if self._base_system_prompt and self.messages and self.messages[0].get("role") == "system":
+                self.messages[0]["content"] = self._base_system_prompt
+            print(f"  已退出计划模式 → {self.mode} 模式")
+            return self.mode
+        else:
+            self._pre_plan_mode = self.mode
+            self.mode = "plan"
+            self._plan_file_path = self._generate_plan_file_path()
+            self.after_agent.permission_ctx.mode = "plan"
+            self.after_agent.permission_ctx.plan_file_path = self._plan_file_path
+            if self.messages and self.messages[0].get("role") == "system":
+                self._base_system_prompt = self.messages[0]["content"]
+                self.messages[0]["content"] = self._base_system_prompt + build_plan_mode_prompt(self._plan_file_path)
+            print(f"  已进入计划模式。计划文件: {self._plan_file_path}")
+            return "plan"
+
+    def _generate_plan_file_path(self) -> str:
+        d = Path.home() / ".claude" / "plans"
+        d.mkdir(parents=True, exist_ok=True)
+        return str(d / f"plan-{self._session_id}.md")
+
+    def _execute_plan_mode_tool(self, name: str) -> str:
+        if name == "enter_plan_mode":
+            if self.mode == "plan":
+                return "已经在计划模式中。"
+            self._pre_plan_mode = self.mode
+            self.mode = "plan"
+            self._plan_file_path = self._generate_plan_file_path()
+            self.after_agent.permission_ctx.mode = "plan"
+            self.after_agent.permission_ctx.plan_file_path = self._plan_file_path
+            if self.messages and self.messages[0].get("role") == "system":
+                self._base_system_prompt = self.messages[0]["content"]
+                self.messages[0]["content"] = self._base_system_prompt + build_plan_mode_prompt(self._plan_file_path)
+            print(f"  已进入计划模式（只读）。计划文件: {self._plan_file_path}")
+            return (
+                f"已进入计划模式，当前为只读模式。\n\n"
+                f"计划文件: {self._plan_file_path}\n"
+                f"将你的计划写入此文件，这是你唯一可以编辑的文件。\n\n"
+                f"计划完成后，调用 exit_plan_mode。"
+            )
+
+        if name == "exit_plan_mode":
+            if self.mode != "plan":
+                return "不在计划模式中。"
+            plan_content = "(未找到计划文件)"
+            if self._plan_file_path and Path(self._plan_file_path).exists():
+                plan_content = Path(self._plan_file_path).read_text(encoding="utf-8")
+
+            if self._plan_approval_fn:
+                result = self._plan_approval_fn(plan_content)
+                choice = result.get("choice", "manual-execute")
+
+                if choice == "keep-planning":
+                    feedback = result.get("feedback") or "请修改计划。"
+                    return (
+                        f"用户拒绝了计划，需要继续规划。\n\n"
+                        f"用户反馈: {feedback}\n\n"
+                        f"请根据此反馈修改你的计划。"
+                        f"完成后，再次调用 exit_plan_mode。"
+                    )
+
+                if choice in ("clear-and-execute", "execute"):
+                    target_mode = "acceptEdits"
+                else:
+                    target_mode = self._pre_plan_mode or "default"
+
+                self.mode = target_mode
+                self._pre_plan_mode = None
+                saved_plan_path = self._plan_file_path
+                self._plan_file_path = None
+                self.after_agent.permission_ctx.mode = target_mode
+                self.after_agent.permission_ctx.plan_file_path = None
+                if self._base_system_prompt and self.messages and self.messages[0].get("role") == "system":
+                    self.messages[0]["content"] = self._base_system_prompt
+
+                if choice == "clear-and-execute":
+                    self.clear_history_keep_system()
+                    self._context_cleared = True
+                    print(f"  计划已批准。上下文已清空，以 {target_mode} 模式执行。")
+                    return (
+                        f"用户已批准计划。上下文已清空。"
+                        f"权限模式: {target_mode}\n\n"
+                        f"计划文件: {saved_plan_path}\n\n"
+                        f"## 已批准的计划:\n{plan_content}\n\n"
+                        f"开始执行实现。"
+                    )
+
+                print(f"  计划已批准。以 {target_mode} 模式执行。")
+                return (
+                    f"用户已批准计划。权限模式: {target_mode}\n\n"
+                    f"## 已批准的计划:\n{plan_content}\n\n"
+                    f"开始执行实现。"
+                )
+
+            # Fallback: 没有审批函数时直接退出
+            self.mode = self._pre_plan_mode or "default"
+            self._pre_plan_mode = None
+            self._plan_file_path = None
+            self.after_agent.permission_ctx.mode = self.mode
+            self.after_agent.permission_ctx.plan_file_path = None
+            if self._base_system_prompt and self.messages and self.messages[0].get("role") == "system":
+                self.messages[0]["content"] = self._base_system_prompt
+            print(f"  已退出计划模式。恢复为 {self.mode} 模式。")
+            return (
+                f"已退出计划模式。权限模式恢复为: {self.mode}\n\n"
+                f"## 你的计划:\n{plan_content}"
+            )
+
+        return f"未知计划模式工具: {name}"

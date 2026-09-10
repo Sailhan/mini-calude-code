@@ -9,6 +9,48 @@ from config import LLM_MODEL_NAME, API_KEY, BASE_URL
 from skills import discover_skills, resolve_skill_prompt, get_skill_by_name
 
 
+# ── Plan Mode 审批 UI ────────────────────────────────────────────────
+
+def print_plan_for_approval(plan_content: str) -> None:
+    print("\n  ━━━ 计划审批 ━━━")
+    lines = plan_content.split("\n")
+    max_lines = 60
+    display = lines[:max_lines]
+    for line in display:
+        print("  " + line)
+    if len(lines) > max_lines:
+        print(f"  ... (还有 {len(lines) - max_lines} 行)")
+    print("  ━━━━━━━━━━━━━━━━━━━━━━━━\n")
+
+
+def print_plan_approval_options() -> None:
+    print("  选择一个选项:")
+    print("    1) 清空上下文并执行 — 全新开始，自动接受编辑")
+    print("    2) 直接执行 — 保留上下文，自动接受编辑")
+    print("    3) 手动审批 — 保留上下文，每次编辑确认")
+    print("    4) 继续规划 — 提供反馈让 AI 修改计划")
+
+
+def plan_approval_callback(plan_content: str) -> dict:
+    print_plan_for_approval(plan_content)
+    print_plan_approval_options()
+    while True:
+        choice = input("  输入选项 (1-4): ").strip()
+        if choice == "1":
+            return {"choice": "clear-and-execute"}
+        elif choice == "2":
+            return {"choice": "execute"}
+        elif choice == "3":
+            return {"choice": "manual-execute"}
+        elif choice == "4":
+            feedback = input("  反馈 (需要修改什么): ").strip()
+            return {"choice": "keep-planning", "feedback": feedback or None}
+        else:
+            print("  无效选项。请输入 1、2、3 或 4。")
+
+
+# ── CLI 参数解析 ──────────────────────────────────────────────────────
+
 def parse_args(argv):
     """解析命令行参数"""
     parser = argparse.ArgumentParser(prog="mini-claude", add_help=False)
@@ -71,8 +113,13 @@ def main(argv=None):
 
     mode = _resolve_permission_mode(args)
     agent = Agent(model_name, API_KEY, BASE_URL, show_thinking, permission_mode=mode)
+    agent.set_plan_approval_fn(plan_approval_callback)
     if mode != "default":
         print(f"  权限模式: {mode}")
+
+    # --plan 启动时直接进入 plan 模式
+    if mode == "plan":
+        agent.toggle_plan_mode()
 
     if args.resume:
         saved = load_session()
@@ -160,6 +207,11 @@ def main(argv=None):
                     tag = f"/{s.name}" if s.user_invocable else s.name
                     print(f"    {tag} ({s.source}) — {s.description}")
             continue
+
+        if inp == "/plan":
+            agent.toggle_plan_mode()
+            save_session(agent.history())
+            continue
         
         # 技能调用: /<skill-name> [args]
         if inp.startswith("/"):
@@ -193,3 +245,5 @@ if __name__ == "__main__":
     main()
     # 在名为“测试文件夹”的文件夹下创建名为“测试文件”的文件
     # 当前项目后续都需要推送到main分支。你可以把这个写入memory
+    # “tests”文件夹下的贪吃蛇项目有一点问题，每次转向有明显的卡顿感，解决这个问题。首先进入plan模式
+    # 进入plan模式。在tests文件夹下生成一个2048小游戏。

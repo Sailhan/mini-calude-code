@@ -164,6 +164,10 @@ class PermissionContext:
         if rule_result == "deny":
             return {"action": "deny", "message": f"权限规则拒绝: {tool_name}"}
 
+        # Plan mode tools: always allow (handled in agent.py)
+        if tool_name in ("enter_plan_mode", "exit_plan_mode"):
+            return {"action": "allow"}
+
         # Plan mode is read-only: only the plan file itself is writable, shell blocked.
         # 如果是计划模式，禁止修改文件，即EDIT_TOOLS里记录的操作
         if self.mode == "plan":
