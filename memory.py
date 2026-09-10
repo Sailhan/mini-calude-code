@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import concurrent.futures
 import hashlib
 import json
@@ -229,7 +230,7 @@ class RelevantMemory:
         self.header = header
 
 
-def select_relevant_memories(
+async def select_relevant_memories(
     query: str,
     side_query: SideQueryFn,
     already_surfaced: set[str],
@@ -245,7 +246,7 @@ def select_relevant_memories(
     manifest = format_memory_manifest(candidates)  # 格式化记忆文件列表，包含文件名和描述
 
     try:
-        text = side_query(
+        text = await side_query(
             SELECT_MEMORIES_PROMPT,
             f"Query: {query}\n\nAvailable memories:\n{manifest}",
         )
@@ -287,19 +288,19 @@ _memory_executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
 
 
 class MemoryPrefetch:
-    def __init__(self, future: concurrent.futures.Future):
-        self._future = future
+    def __init__(self, task: asyncio.Task):
+        self._task = task
         self._result: list[RelevantMemory] | None = None
         self.consumed = False
 
     @property
     def settled(self) -> bool:
-        return self._future.done()
+        return self._task.done()
 
     def result(self) -> list[RelevantMemory]:
         if self._result is None:
             try:
-                self._result = self._future.result(timeout=0)
+                self._result = self._task.result()
             except Exception:
                 self._result = []
         return self._result
@@ -325,10 +326,10 @@ def start_memory_prefetch(
     if not has_memories:
         return None
 
-    future = _memory_executor.submit(
-        select_relevant_memories, query, side_query, already_surfaced
+    task = asyncio.ensure_future(
+        select_relevant_memories(query, side_query, already_surfaced)
     )
-    return MemoryPrefetch(future)
+    return MemoryPrefetch(task)
 
 
 def format_memories_for_injection(memories: list[RelevantMemory]) -> str:

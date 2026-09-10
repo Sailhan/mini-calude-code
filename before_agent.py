@@ -31,8 +31,8 @@ class BeforeAgent:
         messages = self.context_manager.microcompact(messages, last_api_call_time)
         return messages
 
-    def prepare_with_compact(self, messages: list, client, model_name: str,
+    async def prepare_with_compact(self, messages: list, client, model_name: str,
                              last_api_call_time: float) -> list:
-        messages = self.context_manager.maybe_compact(messages, client, model_name)
+        messages = await self.context_manager.maybe_compact(messages, client, model_name)
         messages = self.prepare(messages, last_api_call_time)
         return messages

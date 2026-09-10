@@ -1,3 +1,4 @@
+import asyncio
 import json
 import re
 import threading
@@ -142,17 +143,19 @@ class PermissionContext:
         self.mode = mode
         self.plan_file_path = plan_file_path
         self.confirmed: set[str] = set()
-        self._lock = threading.Lock()
+        self._lock = asyncio.Lock()
         self.confirm_fn = self._default_confirm
 
-    def _default_confirm(self, message: str) -> bool:
+    async def _default_confirm(self, message: str) -> bool:
         try:
-            answer = input(f"  允许? ({message}) (y/n): ")
-            return answer.lower().startswith("y")
+            import sys
+            print(f"  允许? ({message}) (y/n): ", end="", flush=True)
+            answer = await asyncio.to_thread(sys.stdin.readline)
+            return answer.strip().lower().startswith("y")
         except EOFError:
             return False
 
-    def check_permission(self, tool_name: str, inp: dict) -> dict:
+    async def check_permission(self, tool_name: str, inp: dict) -> dict:
         """Returns {"action": "allow"|"deny"|"confirm", "message": ...}
 
         Priority: deny rules (bind even under --yolo) > plan read-only contract >
@@ -214,21 +217,21 @@ class PermissionContext:
 
         return {"action": "allow"}
 
-    def should_ask(self, message: str) -> bool:
+    async def should_ask(self, message: str) -> bool:
         """Whitelist probe for deciding whether to print the warning. Advisory
         only — the real decision happens atomically in confirm()."""
-        with self._lock:
+        async with self._lock:
             return message not in self.confirmed
 
-    def confirm(self, message: str) -> bool:
+    async def confirm(self, message: str) -> bool:
         """Atomic whitelist-check -> prompt -> add. Returns True if the action
         may run (already whitelisted, or user just approved)."""
-        with self._lock:
+        async with self._lock:
             if message in self.confirmed:
                 return True
             if self.confirm_fn is None:
                 return False
-            ok = bool(self.confirm_fn(message))
+            ok = bool(await self.confirm_fn(message))
             if ok:
                 self.confirmed.add(message)
             return ok

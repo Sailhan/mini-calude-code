@@ -1,3 +1,4 @@
+import asyncio
 import sys
 import signal
 import random
@@ -31,11 +32,13 @@ def print_plan_approval_options() -> None:
     print("    4) 继续规划 — 提供反馈让 AI 修改计划")
 
 
-def plan_approval_callback(plan_content: str) -> dict:
+async def plan_approval_callback(plan_content: str) -> dict:
     print_plan_for_approval(plan_content)
     print_plan_approval_options()
     while True:
-        choice = input("  输入选项 (1-4): ").strip()
+        print("  输入选项 (1-4): ", end="", flush=True)
+        choice = await asyncio.to_thread(sys.stdin.readline)
+        choice = choice.strip()
         if choice == "1":
             return {"choice": "clear-and-execute"}
         elif choice == "2":
@@ -43,7 +46,9 @@ def plan_approval_callback(plan_content: str) -> dict:
         elif choice == "3":
             return {"choice": "manual-execute"}
         elif choice == "4":
-            feedback = input("  反馈 (需要修改什么): ").strip()
+            print("  反馈 (需要修改什么): ", end="", flush=True)
+            feedback = await asyncio.to_thread(sys.stdin.readline)
+            feedback = feedback.strip()
             return {"choice": "keep-planning", "feedback": feedback or None}
         else:
             print("  无效选项。请输入 1、2、3 或 4。")
@@ -102,7 +107,21 @@ def _with_retry(fn, max_retries=3):
             _time.sleep(delay)
 
 
-def main(argv=None):
+async def _with_retry_async(fn, max_retries=3):
+    for attempt in range(max_retries + 1):
+        try:
+            return await fn()
+        except Exception as error:
+            if attempt >= max_retries or not _is_retryable(error):
+                raise
+            delay = min(1000 * (2 ** attempt), 30000) / 1000 + random.random()
+            reason = str(getattr(error, 'status_code', '')) or str(error)[:60]
+            Printer().print_retry(attempt + 1, max_retries, reason)
+            import time as _time
+            await asyncio.sleep(delay)
+
+
+async def main(argv=None):
     if argv is None:
         argv = sys.argv[1:]
 
@@ -122,15 +141,15 @@ def main(argv=None):
         agent.toggle_plan_mode()
 
     if args.resume:
-        saved = load_session()
+        saved = await load_session()
         if saved:
             agent.load_history(saved)
             print(f"(已恢复 {len(saved)} 条消息)")
 
     one_shot = " ".join(args.prompt).strip()
     if one_shot:
-        agent.chat(one_shot)
-        save_session(agent.history())
+        await agent.chat(one_shot)
+        await save_session(agent.history())
         return
 
     Printer().print_welcome()
@@ -156,8 +175,9 @@ def main(argv=None):
     while True:
         Printer().print_user_prompt()
         try:
-            # 获取当前时间，然后修改“测试文件.txt”的内容，将内容修改为“{当前时间}，又一次修改完成！”
-            line = input()
+            # 获取当前时间，然后修改"测试文件.txt"的内容，将内容修改为"{当前时间}，又一次修改完成！"
+            line = await asyncio.to_thread(sys.stdin.readline)
+            line = line.rstrip('\n')
         except (EOFError, KeyboardInterrupt):
             print("\nBye!\n")
             break
@@ -173,15 +193,15 @@ def main(argv=None):
         
         if inp == "/clear":
             agent.clear_history()
-            save_session(agent.history())
+            await save_session(agent.history())
             print("  (历史已清除)")
             continue
         
         if inp == "/compact":
-            result = agent.compact()
+            result = await agent.compact()
             if result:
                 print(f"  {result}")
-                save_session(agent.history())
+                await save_session(agent.history())
             else:
                 print("  (无需压缩)")
             continue
@@ -210,7 +230,7 @@ def main(argv=None):
 
         if inp == "/plan":
             agent.toggle_plan_mode()
-            save_session(agent.history())
+            await save_session(agent.history())
             continue
         
         # 技能调用: /<skill-name> [args]
@@ -222,13 +242,13 @@ def main(argv=None):
             if skill and skill.user_invocable:
                 print(f"  调用技能: {skill.name}")
                 resolved = resolve_skill_prompt(skill, cmd_args)
-                agent.chat(resolved)
-                save_session(agent.history())
+                await agent.chat(resolved)
+                await save_session(agent.history())
                 continue
         
         if inp:
-            agent.chat(inp)
-            save_session(agent.history())
+            await agent.chat(inp)
+            await save_session(agent.history())
             # 每轮结束后自动显示用量
             pt = agent.total_input_tokens
             ct = agent.total_cache_read_tokens
@@ -242,8 +262,9 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
-    # 在名为“测试文件夹”的文件夹下创建名为“测试文件”的文件
+    asyncio.run(main())
+    # 在名为"测试文件夹"的文件夹下创建名为"测试文件"的文件
     # 当前项目后续都需要推送到main分支。你可以把这个写入memory
-    # “tests”文件夹下的贪吃蛇项目有一点问题，每次转向有明显的卡顿感，解决这个问题。首先进入plan模式
+    # "tests"文件夹下的贪吃蛇项目有一点问题，每次转向有明显的卡顿感，解决这个问题。首先进入plan模式
     # 进入plan模式。在tests文件夹下生成一个2048小游戏。
+    # 在tests文件夹下，再创建一个贪吃蛇游戏，在web实现，不要和旧的放一个文件夹。

@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime
 import html
 import os
@@ -45,7 +46,11 @@ def detect_file_encoding(file_path: str) -> str:
         return "utf-8"
 
 
-def execute_tool(name: str, inp: dict) -> str:
+async def _agent_placeholder(**kwargs):
+    return "[agent-tool-placeholder]"
+
+
+async def execute_tool(name: str, inp: dict) -> str:
     from context_manager import ContextManager
 
     handlers = {
@@ -58,13 +63,14 @@ def execute_tool(name: str, inp: dict) -> str:
         "web_fetch": web_fetch,
         "get_current_time": get_current_time,
         "load_skill": load_skill_handler,
+        "agent": _agent_placeholder,
         "enter_plan_mode": _enter_plan_mode,
         "exit_plan_mode": _exit_plan_mode,
     }
     handler = handlers.get(name)
     if not handler:
         return f"未知工具: {name}"
-    result = handler(**inp)
+    result = await handler(**inp)
     return result
     result = ContextManager.persist_large_result(name, result)
     return truncate_result(result)  # TODO：这里截断了，不是没办法获得完整结果？
@@ -249,34 +255,52 @@ tool_definitions = [
             }
         }
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "agent",
+            "description": "启动一个子 Agent 来独立处理任务。子 Agent 有独立的上下文，完成后返回结果。类型: 'explore' (只读快速搜索), 'plan' (只读结构化规划), 'general' (完整工具集)。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "description": {"type": "string", "description": "子 Agent 任务的简短描述（3-5个词）"},
+                    "prompt": {"type": "string", "description": "子 Agent 的详细任务指令"},
+                    "type": {"type": "string", "enum": ["explore", "plan", "general"], "description": "Agent 类型，默认: general"},
+                },
+                "required": ["description", "prompt"],
+            }
+        }
+    },
 ]
 
-def get_current_time(**kwargs) -> str:
+async def get_current_time(**kwargs) -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
-def load_skill_handler(skill_name: str, args: str = "") -> str:
+async def load_skill_handler(skill_name: str, args: str = "") -> str:
     result = execute_skill(skill_name, args)
     if not result:
         return f"未知技能: {skill_name}"
     return f'[技能 "{skill_name}" 已激活]\n\n{result["prompt"]}'
 
 
-def _enter_plan_mode(**kwargs) -> str:
+async def _enter_plan_mode(**kwargs) -> str:
     return "已进入计划模式（只读）。"
 
 
-def _exit_plan_mode(**kwargs) -> str:
+async def _exit_plan_mode(**kwargs) -> str:
     return "已退出计划模式。"
 
 
-def read_file(file_path):
+async def read_file(file_path):
     try:
-        encoding = detect_file_encoding(file_path)
-        content = Path(file_path).read_text(encoding=encoding)
-        lines = content.split("\n")
-        numbered_lines = "\n".join(f"{i+1:4d} | {line}" for i, line in enumerate(lines))
-        return numbered_lines
+        def _read():
+            encoding = detect_file_encoding(file_path)
+            content = Path(file_path).read_text(encoding=encoding)
+            lines = content.split("\n")
+            numbered_lines = "\n".join(f"{i+1:4d} | {line}" for i, line in enumerate(lines))
+            return numbered_lines
+        return await asyncio.to_thread(_read)
     except Exception as e:
         return f"读取文件时出错: {str(e)}"
 
@@ -293,94 +317,101 @@ def _auto_update_memory_index(file_path: str) -> None:
         pass
 
 
-def write_file(file_path: str, content: str):
+async def write_file(file_path: str, content: str):
     try:
-        path = Path(file_path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
+        def _write():
+            path = Path(file_path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
 
-        # 写入记忆目录下的 .md 文件时自动重建索引
-        _auto_update_memory_index(str(path))
+            # 写入记忆目录下的 .md 文件时自动重建索引
+            _auto_update_memory_index(str(path))
 
-        lines = content.split("\n")
-        line_count = len(lines)
-        # 返回前30行内容预览
-        preview = '\n'.join(f"{i+1:4d} | {l}" for i, l in enumerate(lines[:30]))
-        trunc = f"\n  ... ({line_count} lines total)" if line_count > 30 else ""
+            lines = content.split("\n")
+            line_count = len(lines)
+            # 返回前30行内容预览
+            preview = '\n'.join(f"{i+1:4d} | {l}" for i, l in enumerate(lines[:30]))
+            trunc = f"\n  ... ({line_count} lines total)" if line_count > 30 else ""
 
-        return f"已写入 {file_path} ({line_count} 行)\n\n{preview}{trunc}"
+            return f"已写入 {file_path} ({line_count} 行)\n\n{preview}{trunc}"
+        return await asyncio.to_thread(_write)
     except Exception as e:
         return f"写入文件时出错: {e}"
 
-def edit_file(file_path: str, old_string: str, new_string: str) -> str:
+async def edit_file(file_path: str, old_string: str, new_string: str) -> str:
     """修改某个文件的内容，该内容必须是唯一的"""
     try:
-        encoding = detect_file_encoding(file_path)
-        with open(file_path, "r", encoding=encoding) as f:
-            content = f.read()
+        def _edit():
+            encoding = detect_file_encoding(file_path)
+            with open(file_path, "r", encoding=encoding) as f:
+                content = f.read()
 
-        if old_string not in content:
-            return f"错误: 在 {file_path} 中未找到 old_string"
+            if old_string not in content:
+                return f"错误: 在 {file_path} 中未找到 old_string"
+                
+            count = content.count(old_string)
+            if count > 1:
+                return f"错误: old_string 在 {file_path} 中出现了 {count} 次，必须唯一。"
             
-        count = content.count(old_string)
-        if count > 1:
-            return f"错误: old_string 在 {file_path} 中出现了 {count} 次，必须唯一。"
-        
-        updated = content.replace(old_string, new_string)
+            updated = content.replace(old_string, new_string)
 
-        with open(file_path, "w", encoding="utf-8") as f:
-            f.write(updated)
+            with open(file_path, "w", encoding="utf-8") as f:
+                f.write(updated)
 
-        old_lines = old_string.split("\n")
-        new_lines = new_string.split("\n")
-        
-        diff_output = [f"已成功编辑 {file_path}"]
-        diff_output.append("")
-        
-        max_old_len = len(str(len(old_lines)))
-        max_new_len = len(str(len(new_lines)))
-        
-        for i, line in enumerate(old_lines):
-            diff_output.append(f"{i+1:>{max_old_len}} | -{line}")
+            old_lines = old_string.split("\n")
+            new_lines = new_string.split("\n")
             
-        for i, line in enumerate(new_lines):
-            diff_output.append(f"{'':>{max_old_len}} | +{line}")
-        
-        total_lines = updated.count("\n") + 1
-        diff_output.append(f"\n  ({total_lines} lines total)")
-        
-        return "\n".join(diff_output)
+            diff_output = [f"已成功编辑 {file_path}"]
+            diff_output.append("")
+            
+            max_old_len = len(str(len(old_lines)))
+            max_new_len = len(str(len(new_lines)))
+            
+            for i, line in enumerate(old_lines):
+                diff_output.append(f"{i+1:>{max_old_len}} | -{line}")
+                
+            for i, line in enumerate(new_lines):
+                diff_output.append(f"{'':>{max_old_len}} | +{line}")
+            
+            total_lines = updated.count("\n") + 1
+            diff_output.append(f"\n  ({total_lines} lines total)")
+            
+            return "\n".join(diff_output)
+        return await asyncio.to_thread(_edit)
     except Exception as e:
         return f"编辑文件时出错: {str(e)}"
 
 
-def list_files(pattern: str, path: str="./") -> str:
+async def list_files(pattern: str, path: str="./") -> str:
     import glob as globmod
 
     try:
-        base = path or "."
-        all_matches = globmod.glob(os.path.join(base, pattern), recursive=True)
-        hits: list[str] = []
-        for f in all_matches:
-            # 过滤掉 node_modules 和 .git 目录下的内容
-            if "node_modules" in f or ".git" in f.split(os.sep):
-                continue
-            if os.path.isdir(f):
-                # 目录在末尾加上斜杠标识
-                hits.append(f + os.sep)
-            else:
-                # 文件保持原样
-                hits.append(f)
-        hits = hits[:200]
-        return "\n".join(hits) if hits else "没有找到匹配模式的文件。"
+        def _list():
+            base = path or "."
+            all_matches = globmod.glob(os.path.join(base, pattern), recursive=True)
+            hits: list[str] = []
+            for f in all_matches:
+                # 过滤掉 node_modules 和 .git 目录下的内容
+                if "node_modules" in f or ".git" in f.split(os.sep):
+                    continue
+                if os.path.isdir(f):
+                    # 目录在末尾加上斜杠标识
+                    hits.append(f + os.sep)
+                else:
+                    # 文件保持原样
+                    hits.append(f)
+            hits = hits[:200]
+            return "\n".join(hits) if hits else "没有找到匹配模式的文件。"
+        return await asyncio.to_thread(_list)
     except Exception as e:
         return f"列出文件时出错: {str(e)}"
 
 
-def grep_search(pattern: str, path: str) -> str:
+async def grep_search(pattern: str, path: str) -> str:
     # Prefer the system grep; fall back to a tiny Python walker if it isn't there.
     try:
-        out = subprocess.run(
+        out = await asyncio.to_thread(
+            subprocess.run,
             ["grep", "--line-number", "--color=never", "-r", "--", pattern, path or "."],
             capture_output=True, text=True, timeout=10,
         )
@@ -394,7 +425,7 @@ def grep_search(pattern: str, path: str) -> str:
             output += f"\n... 还有 {len(lines) - 100} 个匹配项"
         return output
     except FileNotFoundError:
-        return _grep_py(pattern, path or ".")
+        return await asyncio.to_thread(_grep_py, pattern, path or ".")
     except Exception as e:
         return f"错误: {e}"
 
@@ -427,7 +458,7 @@ def _grep_py(pattern: str, base: str) -> str:
     return "\n".join(matches) if matches else "未找到匹配项。"
 
 
-def run_shell(command: str) -> str:
+async def run_shell(command: str) -> str:
     """运行shell命令，串行执行，shell执行完毕才会返回结果
 
     Args:
@@ -437,7 +468,9 @@ def run_shell(command: str) -> str:
         str: _description_
     """
     try:
-        result = subprocess.run(command, shell=True, capture_output=True, text=True, timeout=30)
+        result = await asyncio.to_thread(
+            subprocess.run, command, shell=True, capture_output=True, text=True, timeout=30
+        )
         if result.returncode != 0:
             stderr = f"\nStderr: {result.stderr}" if result.stderr else ""
             stdout = f"\nStdout: {result.stdout}" if result.stdout else ""
@@ -449,7 +482,7 @@ def run_shell(command: str) -> str:
         return f"错误: {str(e)}"
 
 
-def web_fetch(url: str, max_length: int = 50000) -> str:
+async def web_fetch(url: str, max_length: int = 50000) -> str:
     """获取网页内容，支持HTML清理和内容截断
     
     Args:
@@ -460,34 +493,35 @@ def web_fetch(url: str, max_length: int = 50000) -> str:
         网页文本内容或错误信息
     """
     try:
-        # 创建请求对象，设置User-Agent和超时
-        req = Request(
-            url,
-            headers={"User-Agent": "mini-claude/1.0"}
-        )
-        
-        # 发送请求，设置30秒超时
-        with urlopen(req, timeout=30) as response:
-            # 检查HTTP状态码
-            if response.status != 200:
-                return f"HTTP 错误: {response.status} {response.reason}"
+        def _fetch():
+            # 创建请求对象，设置User-Agent和超时
+            req = Request(
+                url,
+                headers={"User-Agent": "mini-claude/1.0"}
+            )
             
-            # 获取Content-Type
-            content_type = response.headers.get('Content-Type', '')
-            
-            # 读取内容
-            text = response.read().decode('utf-8', errors='ignore')
-            
-            # 如果是HTML内容，进行清理
-            if 'html' in content_type.lower():
-                text = _clean_html(text)
-            
-            # 截断过长内容
-            if len(text) > max_length:
-                text = text[:max_length] + f"\n\n[... 已在 {max_length} 字符处截断]"
-            
-            return text or "(空响应)"
-            
+            # 发送请求，设置30秒超时
+            with urlopen(req, timeout=30) as response:
+                # 检查HTTP状态码
+                if response.status != 200:
+                    return f"HTTP 错误: {response.status} {response.reason}"
+                
+                # 获取Content-Type
+                content_type = response.headers.get('Content-Type', '')
+                
+                # 读取内容
+                text = response.read().decode('utf-8', errors='ignore')
+                
+                # 如果是HTML内容，进行清理
+                if 'html' in content_type.lower():
+                    text = _clean_html(text)
+                
+                # 截断过长内容
+                if len(text) > max_length:
+                    text = text[:max_length] + f"\n\n[... 已在 {max_length} 字符处截断]"
+                
+                return text or "(空响应)"
+        return await asyncio.to_thread(_fetch)
     except socket.timeout:
         return "错误: 请求超时 (30s)"
     except HTTPError as e:

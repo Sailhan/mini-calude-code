@@ -220,13 +220,15 @@ def build_user_context_reminder() -> str:
 
 
 def build_system_prompt() -> str:
-    """组合静态 + 动态 prompt 为单一字符串，包含记忆、技能、环境信息（平台、Shell、Git）。"""
+    """组合静态 + 动态 prompt 为单一字符串，包含记忆、技能、Agent 类型、环境信息（平台、Shell、Git）。"""
     from memory import build_memory_prompt_section
     from skills import build_skill_descriptions
+    from subagent import build_agent_descriptions
     static = build_static_system_prompt()
     static = static.replace("{{memory}}", build_memory_prompt_section())
     skills_section = build_skill_descriptions()
-    return f"{static}\n\n{build_dynamic_system_context()}\n\n{skills_section}"
+    agent_section = build_agent_descriptions()
+    return f"{static}\n\n{build_dynamic_system_context()}\n\n{skills_section}{agent_section}"
 
 
 def build_plan_mode_prompt(plan_file_path: str) -> str:

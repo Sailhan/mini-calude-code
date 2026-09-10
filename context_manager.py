@@ -175,7 +175,7 @@ class ContextManager:
         return messages
 
     @staticmethod
-    def maybe_compact(messages: list, client, model_name: str,
+    async def maybe_compact(messages: list, client, model_name: str,
                       last_input_token_count: int = 0,
                       effective_window: int = 111072,
                       keep_recent: int = KEEP_RECENT) -> list:
@@ -204,7 +204,7 @@ class ContextManager:
         transcript = "\n".join(transcript_lines)
 
         try:
-            summary_resp = client.chat.completions.create(
+            summary_resp = await client.chat.completions.create(
                 model=model_name,
                 max_tokens=1024,
                 messages=[

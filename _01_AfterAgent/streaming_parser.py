@@ -31,7 +31,7 @@ class StreamingParser:
         self._completed_tools = set()
 
 
-    def receive(self, chunk):
+    async def receive(self, chunk):
         delta = chunk.choices[0].delta if chunk.choices else None
         if not delta:
             # 处理usage
@@ -54,15 +54,15 @@ class StreamingParser:
         if hasattr(delta, "reasoning_content") and delta.reasoning_content:
             cleaned = delta.reasoning_content  # TODO: 试试不清理会怎么样
             self.reasoning_content += cleaned
-            self.router('printer', 'print_think_text', cleaned)
+            await self.router('printer', 'print_think_text', cleaned)
 
         
         if hasattr(delta, 'content') and delta.content:
             self.content += delta.content
             if not self.printed_agent_header:
-                self.router('printer', 'print_agent_header')
+                await self.router('printer', 'print_agent_header')
                 self.printed_agent_header = True
-            self.router('printer', 'print_assistant_text', delta.content)
+            await self.router('printer', 'print_assistant_text', delta.content)
 
         if hasattr(delta, 'tool_calls') and delta.tool_calls:
             for tc in delta.tool_calls:
@@ -86,7 +86,7 @@ class StreamingParser:
                     and current_tc.get('function_name')
                     and self._is_complete_json(current_tc.get('function_args', ''))):
                     # 发送执行工具的信号，是否应该执行，执行后的结果都由toolExecutor处理
-                    self.router('executor', 'execute_tool', current_tc)
+                    await self.router('executor', 'execute_tool', current_tc)
 
 
         if hasattr(chunk, 'finish_reason') and chunk.finish_reason:

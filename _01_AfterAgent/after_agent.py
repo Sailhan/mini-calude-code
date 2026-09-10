@@ -13,30 +13,34 @@ class AfterAgent:
         self.printer = Printer()
         self.permission_ctx = PermissionContext(mode=permission_mode)
 
-    def process_stream(self, stream, is_processing=True):
+    async def process_stream(self, stream, is_processing=True):
         self.printer.reset()
         self.executor.reset()
         self.parser.reset()
 
-        for chunk in stream:
+        async for chunk in stream:
             if not is_processing:
                 break
             if os.getenv("VSCODE_DEBUG")=="1":
                 import json
-            self.parser.receive(chunk)
+            await self.parser.receive(chunk)
 
         message = [self.build_message()]  # 整理LLM回复到message
-        tool_results = self.executor.tool_results
+        tool_results = await self.executor.collect_results()
         if tool_results:
             message.extend(tool_results)  # 加上工具结果
 
         return message, self.parser.usage
 
-    def router(self, dest: DEST, func: FUNC, *args, **kwargs):
+    async def router(self, dest: DEST, func: FUNC, *args, **kwargs):
         if hasattr(self, dest):
             dst = getattr(self, dest)
             if hasattr(dst, func):
-                return getattr(dst, func)(*args, **kwargs)
+                fn = getattr(dst, func)
+                result = fn(*args, **kwargs)
+                if hasattr(result, '__await__'):
+                    return await result
+                return result
         else:
             raise ValueError(f"Unknown destination: {dest} or wrong function: {func}")
 

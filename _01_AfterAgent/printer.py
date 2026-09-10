@@ -24,17 +24,30 @@ class Printer:
     def __init__(self):
         self.printed_thinking_header = False
         self.printed_agent_header = False
+        self.capture_mode = False
+        self.capture_buffer = []
 
     def reset(self):
         self.printed_thinking_header = False
         self.printed_agent_header = False
+        # 不重置 capture_mode 和 capture_buffer，它们由 enable_capture/disable_capture 显式管理
+
+    def enable_capture(self):
+        self.capture_mode = True
+        self.capture_buffer = []
+
+    def disable_capture(self):
+        self.capture_mode = False
+
+    def get_captured_text(self):
+        return "".join(self.capture_buffer)
 
     def print_tool_result(self, tc_name, tc_args, result):
-        # 打印函数信息，图标 函数名 参数
+        if self.capture_mode:
+            self.capture_buffer.append(f"\n  [工具结果] {tc_name}: {result[:200]}")
         icon = TOOL_ICONS.get(tc_name, "\U0001f527")
         print(f"\n  {icon}  {tc_name}")
 
-        # 打印函数输出信息
         if tc_name in ("edit_file", "write_file") and not result.startswith("错误"):
            self._print_file_change_result(result)
            return
@@ -55,16 +68,22 @@ class Printer:
         sys.stdout.flush()
 
     def print_assistant_text(self, text):
+        if self.capture_mode:
+            self.capture_buffer.append(text)
         sys.stdout.write(text)
         sys.stdout.flush()
 
     def print_think_text(self, text):
+        if self.capture_mode:
+            self.capture_buffer.append(text)
         if not self.printed_thinking_header:
             print("\n  思考中...")
         self.printed_thinking_header = True
         print(text, end="", flush=True)
 
     def print_agent_header(self):
+        if self.capture_mode:
+            self.capture_buffer.append("\n")
         if not self.printed_agent_header:
             if self.printed_thinking_header:
                 print()
@@ -72,6 +91,8 @@ class Printer:
             self.printed_agent_header = True
 
     def print_tool_call(self, name, args):
+        if self.capture_mode:
+            self.capture_buffer.append(f"\n  [工具调用] {name}")
         icon = TOOL_ICONS.get(name, "\U0001f527")
         summary = self._get_tool_summary(name, args)
         if summary:
@@ -114,22 +135,32 @@ class Printer:
 
 
     def print_error(self, msg):
+        if self.capture_mode:
+            self.capture_buffer.append(f"\n  [错误] {msg}")
         print(f"\n  错误: {msg}")
 
 
     def print_divider(self):
+        if self.capture_mode:
+            return
         print(f"\n  {'─' * 50}")
 
 
     def print_info(self, msg):
+        if self.capture_mode:
+            self.capture_buffer.append(f"\n  [信息] {msg}")
         print(f"\n  ℹ {msg}")
 
 
     def print_confirmation(self, command):
+        if self.capture_mode:
+            self.capture_buffer.append(f"\n  [确认] {command}")
         print(f"\n  ⚠ 危险命令: {command}")
 
 
     def print_retry(self, attempt, max_retries, reason):
+        if self.capture_mode:
+            self.capture_buffer.append(f"\n  [重试] {attempt}/{max_retries}: {reason}")
         print(f"\n  ↻ 重试 {attempt}/{max_retries}: {reason}")
 
 

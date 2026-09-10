@@ -1,3 +1,4 @@
+import asyncio
 import json
 import concurrent.futures
 from datetime import datetime
@@ -14,8 +15,7 @@ class ToolExecutor:
     """
 
     def __init__(self, router: Callable[[DEST, FUNC, Any], None], max_workers=5, time_out=30):
-        self.executor = concurrent.futures.ThreadPoolExecutor(max_workers=max_workers)
-        self.futures = {}  # 记录工具的线程，key是future，value是tool_call，这样是为了方便用furure查tool_call
+        self.tasks = {}  # 记录工具的 asyncio task，key是task，value是tc_id
         self.tool_call_info = {}  # key是id，value是dict，含有name，args，
         self._tool_results = {}  # 记录工具执行结果，返回给openai
         # self._tool_log = {}  # 记录工具的使用情况，名称，开始时间，结束时间
@@ -34,23 +34,26 @@ class ToolExecutor:
             "content": res
         }
 
-    @property
-    def tool_results(self) -> list[dict]:
+    async def collect_results(self) -> list[dict]:
         # 因为工具在线程中执行，所以需要等待所有线程执行完毕，才能返回结果
-        for future in concurrent.futures.as_completed(self.futures.keys()):  #NOTE: Key才是future！不要传values！
-            tc_id = self.futures[future]
-            func_name, func_args = self.tool_call_info[tc_id]["name"], self.tool_call_info[tc_id]["args"]
-            try:
-                res = future.result(timeout=self.timeout)
-            except Exception as e:
-                res = f"错误: {str(e)}"
+        if not self.tasks:
+            return list(self._tool_results.values())
+        results = await asyncio.gather(*self.tasks.keys(), return_exceptions=True)
+        for task, result in zip(self.tasks.keys(), results):
+            tc_id = self.tasks[task]
+            func_name = self.tool_call_info[tc_id]["name"]
+            func_args = self.tool_call_info[tc_id]["args"]
+            if isinstance(result, Exception):
+                res = f"错误: {str(result)}"
+            else:
+                res = result
             self._add_result(tc_id, res)
-            self.router("printer", "print_tool_result", func_name, func_args, res)
-        self.futures.clear()
+            await self.router("printer", "print_tool_result", func_name, func_args, res)
+        self.tasks.clear()
         return list(self._tool_results.values())
 
 
-    def execute_single(self, tc) -> str:
+    async def execute_single(self, tc) -> str:
         """线程里执行的是这个函数，返回执行结果，可能是正常结果，也可能是错误信息，但都是str"""
         #NOTE:
         #   检查权限，首先加载用户自定义的权限，如果命中，直接返回拒绝消息
@@ -60,18 +63,18 @@ class ToolExecutor:
         try:
             function_args = json.loads(tc['function_args'])
             # ── 权限闸门：执行前检查，被拒的工具调用根本不执行，拒绝消息作为工具结果返回给模型 ──
-            perm = self.router("permission_ctx", "check_permission", function_name, function_args)
+            perm = await self.router("permission_ctx", "check_permission", function_name, function_args)
             if perm["action"] == "deny":
-                self.router("printer", "print_info", f"已拒绝: {perm.get('message', '')}")
+                await self.router("printer", "print_info", f"已拒绝: {perm.get('message', '')}")
                 return f"操作已拒绝: {perm.get('message', '')}"
             if perm["action"] == "confirm":
                 message = perm.get("message", "")
-                if self.router("permission_ctx", "should_ask", message):
-                    self.router("printer", "print_confirmation", message)
-                if not self.router("permission_ctx", "confirm", message):
+                if await self.router("permission_ctx", "should_ask", message):
+                    await self.router("printer", "print_confirmation", message)
+                if not await self.router("permission_ctx", "confirm", message):
                     return "User denied this action."
             # ── 权限闸门结束 ──
-            tool_res = execute_tool(function_name, function_args)
+            tool_res = await execute_tool(function_name, function_args)
 
             return tool_res
         except Exception as e:
@@ -82,14 +85,14 @@ class ToolExecutor:
             # log_tool_execution(function_name, function_args, start_time, end_time, duration, success=False)
             return f"错误: {str(e)}"
 
-    def execute_tool(self, tc):
+    async def execute_tool(self, tc):
         """执行工具，这里相信传进来的参数是安全的"""
         # NOTE：这里把工具是否安全的判断给删了，暂时。
         if tc["id"] in self.tool_call_info:
             # 说明已经传过来一次了，传过来就会执行，所以执行过了。
             return
-        future = self.executor.submit(self.execute_single, tc)
-        self.futures[future] = tc["id"]
+        task = asyncio.ensure_future(self.execute_single(tc))
+        self.tasks[task] = tc["id"]
         self.tool_call_info[tc["id"]] = {'name': tc["function_name"], 'args': tc["function_args"], 'state': "running"}
         # self.router("printer", "print_tool_call", tc["function_name"], tc["function_args"])
         # if name in SAFE_TOOLS and tc.get('id'):
