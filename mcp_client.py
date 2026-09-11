@@ -155,7 +155,7 @@ class McpManager:
         if not configs:
             return
 
-        timeout = 15.0
+        timeout = 1500000.0  # 原来是15，这个调试使用
 
         for name, cfg in configs.items():
             conn = McpConnection(

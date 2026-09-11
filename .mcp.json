@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "demo": {
+      "command": "python",
+      "args": ["mcp_server_demo.py"]
+    },
+    "filesystem": {
+      "command": "C:\\Program Files\\nodejs\\npx.cmd",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:\\Users\\Hang\\Desktop\\Code\\calude-code-from-scratch"]
+    }
+  }
+}
